@@ -699,8 +699,8 @@ def build_telegram_messages(
         )
 
     footer = (
-        "\n\n━━━━━━━━━━━━━━━\n<i>💡 Qoida: Narx 🛡 Nolga o'tish darajasiga yetganda Stop-Loss ni "
-        "kirish narxingizga ko'taring (zararsiz savdo).</i>"
+        "\n\n━━━━━━━━━━━━━━━\n<i>💡 Qoida: Narx 🛡 Stopni nolga surish darajasiga yetganda Stop-Loss ni "
+        "kirish narxingizga ko'taring. Savdo ochsangiz, pastdagi «📥 Olindi» tugmasini bosing.</i>"
     )
 
     messages: List[str] = []
@@ -728,6 +728,14 @@ def build_inline_keyboard(top_results: List[CandidateResult]) -> Dict:
     ]
     for i in range(0, len(top_buttons), 3):
         rows.append(top_buttons[i : i + 3])
+
+    buy_buttons = []
+    for r in top_results[:10]:
+        cb = f"buy:{r.ticker}:{r.close:.2f}:{r.stop_loss:.2f}:{r.take_profit:.2f}:{r.shares}"
+        if len(cb.encode("utf-8")) <= 64:
+            buy_buttons.append({"text": f"📥 {r.ticker} olindi", "callback_data": cb})
+    for i in range(0, len(buy_buttons), 2):
+        rows.append(buy_buttons[i : i + 2])
     return {"inline_keyboard": rows}
 
 
