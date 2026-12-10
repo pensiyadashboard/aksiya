@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-S&P 500 + NASDAQ-100 10-15 Kunlik Swing-Treyding Skrineri v2.0 (GitHub Actions -> Telegram)
+S&P 500 + NASDAQ-100 10-15 Kunlik Swing-Treyding Skrineri v3.0 (GitHub Actions -> Telegram)
 ===========================================================================================
-Yangiliklar (v2.0):
-1. Umumiy bozor holati (SPY va QQQ trend filtri) — bozor pasayganda ogohlantiradi.
-2. Sifatli Backtest filtri (PF >= 1.2, WR >= 45%) — tarixan sust aksiyalarni chiqarib tashlaydi.
-3. Sektor muvozanati — bitta sohadan ko'pi bilan 2 ta eng kuchli aksiya olinadi.
-4. Tushunarli o'zbekcha hisobot + 4096 belgi chegarasidan avtomatik himoya.
-5. Telegram xabari ostida 1 klikda TradingView grafik va "Yangidan tekshirish" tugmalari.
+Yangiliklar (v3.0):
+1. Manfiy daromadli kompaniyalarni filtrlash (Daromad > 0%) va ishonchli Backtest (>= 5 savdo).
+2. Chuqurroq Earnings sanasi qidiruvi (tk.info + tk.calendar).
+3. Bozor holatiga qarab avtomatik hajm moslashuvi (Pasayishda 50%, Aralashda 75%).
+4. Bitta aksiyani tezkor tekshirish rejimi (--ticker / CHECK_TICKER, masalan: NVDA).
+5. Ruxsat berilgan foydalanuvchilar uchun TARGET_CHAT_ID qo'llab-quvvatlashi.
 """
 
 from __future__ import annotations
@@ -172,8 +172,8 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     return data
 
 
-def assess_market_regime(price_map: Dict[str, pd.DataFrame]) -> Tuple[str, str]:
-    """SPY (S&P 500) va QQQ (NASDAQ-100) bo'yicha umumiy bozor holatini aniqlaydi."""
+def assess_market_regime(price_map: Dict[str, pd.DataFrame]) -> Tuple[str, float, str]:
+    """SPY va QQQ bo'yicha (bozor_kodi, hajm_koeffitsienti, xabar_qatori) qaytaradi."""
     bull_count = 0
     checked = 0
     details = []
@@ -197,14 +197,14 @@ def assess_market_regime(price_map: Dict[str, pd.DataFrame]) -> Tuple[str, str]:
             details.append(f"{label} 🔴")
 
     if checked == 0:
-        return "Noma'lum", "⚪ Bozor holati: ma'lumot olinmadi"
+        return "Noma'lum", 1.0, "⚪ Bozor holati: ma'lumot olinmadi"
 
     summary = " | ".join(details)
     if bull_count == checked:
-        return "O'SISHDA", f"🟢 <b>Bozor o'sishda</b> ({summary}) — normal hajmda ishlash mumkin"
+        return "O'SISHDA", 1.0, f"🟢 <b>Bozor o'sishda</b> ({summary}) — 100% normal hajm"
     if bull_count >= 1 or any("🟡" in d for d in details):
-        return "ARALASH", f"🟡 <b>Bozor aralash</b> ({summary}) — ehtiyotkor bo'ling, hajmni 50% kamaytiring"
-    return "PASAYISHDA", f"🔴 <b>Bozor pasayishda</b> ({summary}) — yangi kirishdan saqlaning"
+        return "ARALASH", 0.75, f"🟡 <b>Bozor aralash</b> ({summary}) — hajm 75% ga tushirildi"
+    return "PASAYISHDA", 0.50, f"🔴 <b>Bozor pasayishda</b> ({summary}) — himoya rejimi (hajm 50%)"
 
 
 def score_technical(row: pd.Series) -> int:
@@ -327,7 +327,7 @@ def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, fl
 
 
 def download_prices_batched(tickers: List[str], chunk_size: int = 80) -> Dict[str, pd.DataFrame]:
-    """yfinance orqali 500+ aksiyani paketlab tez yuklaydi."""
+    """yfinance orqali aksiyalarni paketlab tez yuklaydi."""
     import yfinance as yf
 
     price_map: Dict[str, pd.DataFrame] = {}
@@ -349,6 +349,8 @@ def download_prices_batched(tickers: List[str], chunk_size: int = 80) -> Dict[st
 
             if len(batch) == 1:
                 t = batch[0]
+                if isinstance(raw.columns, pd.MultiIndex):
+                    raw.columns = raw.columns.get_level_values(0)
                 df = raw[["Open", "High", "Low", "Close", "Volume"]].dropna()
                 if len(df) >= 205:
                     price_map[t] = df
@@ -389,6 +391,22 @@ def fetch_fundamental(ticker: str) -> FundamentalMetrics:
             d = (dt - now).days
             if d >= 0:
                 days_earn = d
+
+        # Qo'shimcha: tk.calendar orqali hisobot sanasini qidirish
+        if days_earn is None:
+            try:
+                cal = tk.calendar
+                if isinstance(cal, dict) and cal.get("Earnings Date"):
+                    ed_list = cal["Earnings Date"]
+                    first_ed = ed_list[0] if isinstance(ed_list, list) and ed_list else ed_list
+                    ed_dt = pd.Timestamp(first_ed)
+                    if ed_dt.tzinfo is None:
+                        ed_dt = ed_dt.tz_localize("UTC")
+                    d = (ed_dt.to_pydatetime() - now).days
+                    if d >= 0:
+                        days_earn = d
+            except Exception:
+                pass
 
         return FundamentalMetrics(
             sector=sector,
@@ -440,24 +458,101 @@ def generate_demo_universe() -> Tuple[Dict[str, pd.DataFrame], Dict[str, Fundame
     return prices, funds
 
 
+def build_candidate(
+    ticker: str,
+    df: pd.DataFrame,
+    t_score: int,
+    last: pd.Series,
+    fund: FundamentalMetrics,
+    capital: float,
+    risk_pct: float,
+    size_mult: float,
+    wr: float,
+    pf: float,
+    cnt: int,
+) -> CandidateResult:
+    f_score, has_fund = score_fundamentals(fund)
+    total_score = int(round(0.60 * t_score + 0.40 * f_score)) if has_fund else t_score
+
+    if fund.earnings_risk_15d:
+        signal = "EARNINGS XATARI"
+    elif total_score >= 78 and t_score >= 70:
+        signal = "KUCHLI KIRISH"
+    elif total_score >= 62:
+        signal = "KUZATUV"
+    else:
+        signal = "KUTISH"
+
+    close = float(last["Close"])
+    atr = float(last["ATR14"])
+    sl = round(close - 1.5 * atr, 2)
+    tp = round(close + 3.0 * atr, 2)
+    risk_ps = max(close - sl, 0.01)
+    effective_risk = risk_pct * size_mult
+    shares = min(int((capital * effective_risk) // risk_ps), int(capital // close))
+    stop_pct = round(((close - sl) / close) * 100.0, 1)
+    target_pct = round(((tp - close) / close) * 100.0, 1)
+
+    if fund.days_to_earnings is None:
+        e_str = "Noma'lum"
+    elif fund.earnings_risk_15d:
+        e_str = f"HA ({fund.days_to_earnings}k)"
+    else:
+        e_str = f"YO'Q ({fund.days_to_earnings}k)"
+
+    return CandidateResult(
+        ticker=ticker,
+        sector=fund.sector,
+        close=round(close, 2),
+        tech_score=t_score,
+        fund_score=f_score,
+        total_score=total_score,
+        signal=signal,
+        pe_ratio=round(fund.pe_ratio, 1) if fund.pe_ratio is not None else None,
+        rev_growth_pct=round(fund.revenue_growth_pct, 1) if fund.revenue_growth_pct is not None else None,
+        debt_to_equity=round(fund.debt_to_equity, 2) if fund.debt_to_equity is not None else None,
+        roe_pct=round(fund.roe_pct, 1) if fund.roe_pct is not None else None,
+        earnings_15d=e_str,
+        rsi14=round(float(last["RSI14"]), 1),
+        rel_volume=round(float(last["RelVol"]) if pd.notna(last["RelVol"]) else 1.0, 2),
+        stop_loss=sl,
+        stop_pct=stop_pct,
+        take_profit=tp,
+        target_pct=target_pct,
+        rr_ratio=round((tp - close) / risk_ps, 2),
+        shares=shares,
+        position_value=round(shares * close, 2),
+        risk_usd=round(shares * risk_ps, 2),
+        bt_win_rate=wr,
+        bt_profit_factor=pf,
+        bt_trades=cnt,
+        tradingview_url=f"https://www.tradingview.com/chart/?symbol={ticker}",
+    )
+
+
 def build_telegram_messages(
     top_results: List[CandidateResult],
     total_scanned: int,
     capital: float,
     risk_pct: float,
+    size_mult: float,
     market_line: str,
+    single_ticker: Optional[str] = None,
 ) -> List[str]:
-    """Tushunarli o'zbekcha Telegram xabarlarini tayyorlaydi (4096 belgi chegarasi bilan)."""
+    """Tushunarli o'zbekcha Telegram xabarlarini tayyorlaydi."""
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    header = "\n".join(
-        [
-            f"<b>📊 10–15 KUNLIK SWING TAVSIYALAR (TOP {len(top_results)})</b>",
-            f"<i>📅 {date_str} | Tekshirildi: {total_scanned} ta aksiya</i>",
-            f"<i>💰 Kapital: ${capital:,.0f} | Bitta savdo riski: {risk_pct * 100:.1f}% (${capital * risk_pct:,.0f})</i>",
-            market_line,
-            "",
-        ]
-    )
+    eff_risk_usd = capital * risk_pct * size_mult
+    if single_ticker:
+        title = f"<b>🔎 {html.escape(single_ticker)} — SWING TAHLILI</b>"
+        subtitle = f"<i>📅 {date_str} | 💰 Kapital: ${capital:,.0f} (Risk: ${eff_risk_usd:,.0f})</i>"
+    else:
+        title = f"<b>📊 10–15 KUNLIK SWING TAVSIYALAR (TOP {len(top_results)})</b>"
+        subtitle = (
+            f"<i>📅 {date_str} | Tekshirildi: {total_scanned} ta aksiya</i>\n"
+            f"<i>💰 Kapital: ${capital:,.0f} | Savdo riski: {risk_pct * size_mult * 100:.2f}% (${eff_risk_usd:,.0f})</i>"
+        )
+
+    header = f"{title}\n{subtitle}\n{market_line}\n\n"
 
     blocks: List[str] = []
     for idx, r in enumerate(top_results, start=1):
@@ -470,6 +565,7 @@ def build_telegram_messages(
 
         pe_s = f"{r.pe_ratio:.1f}" if r.pe_ratio is not None else "—"
         rev_s = f"{r.rev_growth_pct:+.0f}%" if r.rev_growth_pct is not None else "—"
+        roe_s = f"{r.roe_pct:.0f}%" if r.roe_pct is not None else "—"
         safe_ticker = html.escape(r.ticker)
         safe_sec = html.escape(r.sector)
         safe_earn = html.escape(r.earnings_15d)
@@ -477,8 +573,15 @@ def build_telegram_messages(
         tv_url = f"https://www.tradingview.com/chart/?symbol={safe_ticker}"
         yf_url = f"https://finance.yahoo.com/quote/{safe_ticker}"
 
+        prefix = "" if single_ticker else f"{idx}. "
+        extra_single = (
+            f"\n   📊 Holat: <b>{html.escape(r.signal)}</b> (Texnik: {r.tech_score} | Fund: {r.fund_score}) | RSI: {r.rsi14} | ROE: {roe_s}"
+            if single_ticker
+            else ""
+        )
+
         blocks.append(
-            f"{idx}. {badge} <b>{safe_ticker}</b> ({safe_sec}) — <b>${r.close:.2f}</b> | Ball: <b>{r.total_score}/100</b>{tier_note}\n"
+            f"{prefix}{badge} <b>{safe_ticker}</b> ({safe_sec}) — <b>${r.close:.2f}</b> | Ball: <b>{r.total_score}/100</b>{tier_note}{extra_single}\n"
             f"   🛑 Stop: ${r.stop_loss:.2f} (-{r.stop_pct:.1f}%) | 🎯 Maqsad: ${r.take_profit:.2f} (+{r.target_pct:.1f}%)\n"
             f"   📦 Hajm: <b>{r.shares} dona</b> (~${r.position_value:,.0f}) | P/E: {pe_s} | Daromad: {rev_s}\n"
             f"   📈 15k tarix: <b>{r.bt_win_rate:.0f}% yutuq</b> | Foyda koeff: <b>{r.bt_profit_factor:.2f}</b> ({r.bt_trades} savdo) | Hisobot: {safe_earn}\n"
@@ -505,12 +608,7 @@ def build_telegram_messages(
 
 
 def build_inline_keyboard(top_results: List[CandidateResult]) -> Dict:
-    """Telegram xabari ostiga 1 klikda ochiladigan grafik va qayta skrinning tugmalarini yasaydi."""
-    repo = os.getenv("GITHUB_REPOSITORY", "pensiyadashboard/aksiya").strip()
-    workflow_url = f"https://github.com/{repo}/actions/workflows/swing_screener.yml"
-
     rows: List[List[Dict[str, str]]] = []
-    # Eng sara 6 ta aksiya uchun 3 tadan qator qilib TradingView tugmalari
     top_buttons = [
         {
             "text": f"📈 {r.ticker} grafik",
@@ -520,62 +618,57 @@ def build_inline_keyboard(top_results: List[CandidateResult]) -> Dict:
     ]
     for i in range(0, len(top_buttons), 3):
         rows.append(top_buttons[i : i + 3])
-
-    # Pastki qatorda 1 bosishda yangidan tekshirish tugmasi
-    rows.append(
-        [
-            {
-                "text": "🔄 Hozir yangidan tekshirish (Run)",
-                "url": workflow_url,
-            }
-        ]
-    )
     return {"inline_keyboard": rows}
 
 
 def send_telegram_report(
     token: str,
-    chat_id: str,
+    chat_ids: List[str],
     top_results: List[CandidateResult],
     total_scanned: int,
     capital: float,
     risk_pct: float,
+    size_mult: float,
     market_line: str,
     csv_path: str,
+    single_ticker: Optional[str] = None,
 ) -> None:
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    messages = build_telegram_messages(top_results, total_scanned, capital, risk_pct, market_line)
+    messages = build_telegram_messages(
+        top_results, total_scanned, capital, risk_pct, size_mult, market_line, single_ticker
+    )
     keyboard = build_inline_keyboard(top_results)
 
-    for idx, msg in enumerate(messages):
-        payload: Dict = {
-            "chat_id": chat_id,
-            "text": msg,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        }
-        if idx == len(messages) - 1:
-            payload["reply_markup"] = keyboard
+    for cid in chat_ids:
+        for idx, msg in enumerate(messages):
+            payload: Dict = {
+                "chat_id": cid,
+                "text": msg,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            }
+            if idx == len(messages) - 1:
+                payload["reply_markup"] = keyboard
 
-        resp = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json=payload,
-            timeout=20,
-        )
-        if not resp.ok:
-            print(f"Telegram sendMessage xatosi ({resp.status_code}): {resp.text}")
-        resp.raise_for_status()
-
-    if os.path.exists(csv_path):
-        with open(csv_path, "rb") as f:
-            doc_resp = requests.post(
-                f"https://api.telegram.org/bot{token}/sendDocument",
-                data={"chat_id": chat_id, "caption": f"📎 To'liq Excel/CSV jadval — {date_str}"},
-                files={"document": (os.path.basename(csv_path), f)},
-                timeout=30,
+            resp = requests.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json=payload,
+                timeout=20,
             )
-            if not doc_resp.ok:
-                print(f"Telegram sendDocument xatosi ({doc_resp.status_code}): {doc_resp.text}")
+            if not resp.ok:
+                print(f"Telegram sendMessage xatosi ({cid}, {resp.status_code}): {resp.text}")
+            resp.raise_for_status()
+
+        if not single_ticker and os.path.exists(csv_path):
+            with open(csv_path, "rb") as f:
+                doc_resp = requests.post(
+                    f"https://api.telegram.org/bot{token}/sendDocument",
+                    data={"chat_id": cid, "caption": f"📎 To'liq Excel/CSV jadval — {date_str}"},
+                    files={"document": (os.path.basename(csv_path), f)},
+                    timeout=30,
+                )
+                if not doc_resp.ok:
+                    print(f"Telegram sendDocument xatosi ({cid}, {doc_resp.status_code}): {doc_resp.text}")
 
 
 def select_diversified_top(
@@ -583,24 +676,25 @@ def select_diversified_top(
     top_n: int = 10,
     max_per_sector: int = 2,
 ) -> List[CandidateResult]:
-    """Backtest sifati (PF >= 1.2, WR >= 45%) va sektor muvozanati (max 2) bo'yicha saralaydi."""
-    # 1. Sara guruh: Earnings xatari yo'q, PF >= 1.2, WR >= 45%, kamida 3 ta savdo
+    """Daromad > 0%, Backtest (PF >= 1.2, WR >= 45%, savdo >= 5) va sektor muvozanati bo'yicha saralaydi."""
     strict = [
         c for c in candidates
         if c.signal != "EARNINGS XATARI"
+        and (c.rev_growth_pct is None or c.rev_growth_pct > 0.0)
         and c.bt_profit_factor >= 1.2
         and c.bt_win_rate >= 45.0
-        and c.bt_trades >= 3
+        and c.bt_trades >= 5
     ]
     strict.sort(key=lambda r: (r.total_score, r.bt_profit_factor, r.bt_win_rate), reverse=True)
 
-    # 2. Zaxira guruh: PF >= 1.0, WR >= 40% (agar sara guruh top_n dan kam bo'lsa)
     backup = [
         c for c in candidates
         if c not in strict
         and c.signal != "EARNINGS XATARI"
+        and (c.rev_growth_pct is None or c.rev_growth_pct >= 0.0)
         and c.bt_profit_factor >= 1.0
         and c.bt_win_rate >= 40.0
+        and c.bt_trades >= 3
     ]
     backup.sort(key=lambda r: (r.total_score, r.bt_profit_factor), reverse=True)
     for c in backup:
@@ -619,7 +713,6 @@ def select_diversified_top(
             selected.append(c)
             sector_counts[sec] = sector_counts.get(sec, 0) + 1
 
-    # Agar juda kam aksiya qolsa (bozor qulaganda), sektor cheklovisiz eng yaxshilarini to'ldirish
     if not selected and candidates:
         fallback = sorted(candidates, key=lambda r: (r.total_score, r.bt_profit_factor), reverse=True)[: min(5, top_n)]
         for c in fallback:
@@ -629,155 +722,147 @@ def select_diversified_top(
     return selected
 
 
+def resolve_target_chat_ids() -> List[str]:
+    raw = os.getenv("TARGET_CHAT_ID", "").strip() or os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    return [c.strip() for c in raw.split(",") if c.strip()]
+
+
 def run_pipeline(
     capital: float,
     risk_pct: float,
     universe: str,
     demo: bool,
+    check_ticker: Optional[str] = None,
     top_n: int = 10,
 ) -> List[CandidateResult]:
+    single = check_ticker.strip().upper().replace(".", "-") if check_ticker else None
+
     if demo:
         price_map, demo_funds = generate_demo_universe()
+    elif single:
+        print(f"Bitta aksiya tekshirilmoqda: {single} + SPY/QQQ...")
+        price_map = download_prices_batched(sorted({single, "SPY", "QQQ"}), chunk_size=10)
+        demo_funds = {}
     else:
         tickers = load_universe(universe)
-        # Umumiy bozor holati uchun SPY va QQQ ni ham qo'shib yuklaymiz
         fetch_list = sorted(set(tickers) | {"SPY", "QQQ"})
         print(f"Jami {len(tickers)} ta aksiya + SPY/QQQ yuklanmoqda ({universe})...")
         price_map = download_prices_batched(fetch_list)
         demo_funds = {}
 
-    market_code, market_line = assess_market_regime(price_map)
-    print(f"Bozor holati: {market_code}")
+    market_code, size_mult, market_line = assess_market_regime(price_map)
+    print(f"Bozor holati: {market_code} (hajm koeffitsienti: {size_mult:.2f})")
 
-    # 1-bosqich: Tezkor texnik + likvidlik filtri (SPY/QQQ ni aksiyalar ro'yxatidan ajratamiz)
-    stock_count = sum(1 for t in price_map if t not in ("SPY", "QQQ"))
-    tech_candidates: List[Tuple[str, pd.DataFrame, int, pd.Series]] = []
-    for t, df in price_map.items():
-        if t in ("SPY", "QQQ"):
-            continue
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_ids = resolve_target_chat_ids()
+
+    if single:
+        df = price_map.get(single)
+        if df is None or len(df) < 50:
+            msg = f"❌ <b>{html.escape(single)}</b> bo'yicha yetarli birja ma'lumoti topilmadi. Tiker kodini tekshiring (masalan: AAPL, NVDA)."
+            print(msg)
+            if token and chat_ids and not demo:
+                for cid in chat_ids:
+                    requests.post(
+                        f"https://api.telegram.org/bot{token}/sendMessage",
+                        json={"chat_id": cid, "text": msg, "parse_mode": "HTML"},
+                        timeout=15,
+                    )
+            return []
+
         ind = compute_indicators(df)
         last = ind.iloc[-1]
-        close = float(last["Close"])
-        vol_ma = float(last["VolMA20"]) if pd.notna(last["VolMA20"]) else 0.0
-        atr = float(last["ATR14"]) if pd.notna(last["ATR14"]) else 0.0
-        if close < 10.0 or vol_ma < 1_000_000 or atr <= 0:
-            continue
         t_score = score_technical(last)
-        if t_score >= 65:
-            tech_candidates.append((t, df, t_score, last))
-
-    tech_candidates.sort(
-        key=lambda x: (x[2], float(x[3]["RelVol"]) if pd.notna(x[3]["RelVol"]) else 0.0),
-        reverse=True,
-    )
-    # 2-bosqichga 45 ta eng kuchli texnik nomzodni olamiz (backtest filtri uchun zaxira)
-    shortlist = tech_candidates[:45]
-
-    evaluated: List[CandidateResult] = []
-    for t, df, t_score, last in shortlist:
         wr, pf, cnt = quick_backtest(df)
-        fund = demo_funds[t] if demo else fetch_fundamental(t)
-        f_score, has_fund = score_fundamentals(fund)
-        total_score = int(round(0.60 * t_score + 0.40 * f_score)) if has_fund else t_score
+        fund = demo_funds.get(single, FundamentalMetrics()) if demo else fetch_fundamental(single)
+        res = build_candidate(single, df, t_score, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
+        if pf < 1.2 or wr < 45.0 or cnt < 5:
+            res.quality_tier = "ZAXIRA"
+        top_results = [res]
+        stock_count = 1
+    else:
+        stock_count = sum(1 for t in price_map if t not in ("SPY", "QQQ"))
+        tech_candidates: List[Tuple[str, pd.DataFrame, int, pd.Series]] = []
+        for t, df in price_map.items():
+            if t in ("SPY", "QQQ"):
+                continue
+            ind = compute_indicators(df)
+            last = ind.iloc[-1]
+            close = float(last["Close"])
+            vol_ma = float(last["VolMA20"]) if pd.notna(last["VolMA20"]) else 0.0
+            atr = float(last["ATR14"]) if pd.notna(last["ATR14"]) else 0.0
+            if close < 10.0 or vol_ma < 1_000_000 or atr <= 0:
+                continue
+            t_score = score_technical(last)
+            if t_score >= 65:
+                tech_candidates.append((t, df, t_score, last))
 
-        if fund.earnings_risk_15d:
-            signal = "EARNINGS XATARI"
-        elif total_score >= 78 and t_score >= 70:
-            signal = "KUCHLI KIRISH"
-        elif total_score >= 62:
-            signal = "KUZATUV"
-        else:
-            signal = "KUTISH"
-
-        close = float(last["Close"])
-        atr = float(last["ATR14"])
-        sl = round(close - 1.5 * atr, 2)
-        tp = round(close + 3.0 * atr, 2)
-        risk_ps = max(close - sl, 0.01)
-        shares = min(int((capital * risk_pct) // risk_ps), int(capital // close))
-        stop_pct = round(((close - sl) / close) * 100.0, 1)
-        target_pct = round(((tp - close) / close) * 100.0, 1)
-
-        if fund.days_to_earnings is None:
-            e_str = "Noma'lum"
-        elif fund.earnings_risk_15d:
-            e_str = f"HA ({fund.days_to_earnings}k)"
-        else:
-            e_str = f"YO'Q ({fund.days_to_earnings}k)"
-
-        evaluated.append(
-            CandidateResult(
-                ticker=t,
-                sector=fund.sector,
-                close=round(close, 2),
-                tech_score=t_score,
-                fund_score=f_score,
-                total_score=total_score,
-                signal=signal,
-                pe_ratio=round(fund.pe_ratio, 1) if fund.pe_ratio is not None else None,
-                rev_growth_pct=round(fund.revenue_growth_pct, 1) if fund.revenue_growth_pct is not None else None,
-                debt_to_equity=round(fund.debt_to_equity, 2) if fund.debt_to_equity is not None else None,
-                roe_pct=round(fund.roe_pct, 1) if fund.roe_pct is not None else None,
-                earnings_15d=e_str,
-                rsi14=round(float(last["RSI14"]), 1),
-                rel_volume=round(float(last["RelVol"]) if pd.notna(last["RelVol"]) else 1.0, 2),
-                stop_loss=sl,
-                stop_pct=stop_pct,
-                take_profit=tp,
-                target_pct=target_pct,
-                rr_ratio=round((tp - close) / risk_ps, 2),
-                shares=shares,
-                position_value=round(shares * close, 2),
-                risk_usd=round(shares * risk_ps, 2),
-                bt_win_rate=wr,
-                bt_profit_factor=pf,
-                bt_trades=cnt,
-                tradingview_url=f"https://www.tradingview.com/chart/?symbol={t}",
-            )
+        tech_candidates.sort(
+            key=lambda x: (x[2], float(x[3]["RelVol"]) if pd.notna(x[3]["RelVol"]) else 0.0),
+            reverse=True,
         )
+        shortlist = tech_candidates[:50]
 
-    top_results = select_diversified_top(evaluated, top_n=top_n, max_per_sector=2)
+        evaluated: List[CandidateResult] = []
+        for t, df, t_score, last in shortlist:
+            wr, pf, cnt = quick_backtest(df)
+            fund = demo_funds[t] if demo else fetch_fundamental(t)
+            evaluated.append(
+                build_candidate(t, df, t_score, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
+            )
+
+        top_results = select_diversified_top(evaluated, top_n=top_n, max_per_sector=2)
 
     csv_path = "swing_top10_natija.csv"
-    if top_results:
+    if top_results and not single:
         pd.DataFrame([r.__dict__ for r in top_results]).to_csv(csv_path, index=False, encoding="utf-8-sig")
 
-    print(f"\n=== TOP {len(top_results)} SARA NATIJALAR (Tekshirildi: {stock_count} ta) ===")
+    print(f"\n=== TOP {len(top_results)} NATIJALAR (Tekshirildi: {stock_count} ta) ===")
     if top_results:
         print(
             pd.DataFrame([r.__dict__ for r in top_results])[
                 [
                     "ticker", "sector", "close", "total_score", "quality_tier",
-                    "stop_loss", "take_profit", "shares", "bt_win_rate", "bt_profit_factor",
+                    "stop_loss", "take_profit", "shares", "bt_win_rate", "bt_profit_factor", "bt_trades",
                 ]
             ].to_string(index=False)
         )
 
     if demo and top_results:
-        msgs = build_telegram_messages(top_results, stock_count, capital, risk_pct, market_line)
-        print(f"\n--- TELEGRAM XABAR NAMUNASI ({len(msgs)} qism, {len(msgs[0])} belgi) ---")
+        msgs = build_telegram_messages(
+            top_results, stock_count, capital, risk_pct, size_mult, market_line, single
+        )
+        print(f"\n--- TELEGRAM NAMUNASI ({len(msgs)} qism) ---")
         print(msgs[0][:600])
 
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-    if token and chat_id and top_results and not demo:
-        send_telegram_report(token, chat_id, top_results, stock_count, capital, risk_pct, market_line, csv_path)
-        print("Telegram hisobot va tugmalar muvaffaqiyatli yuborildi!")
+    if token and chat_ids and top_results and not demo:
+        send_telegram_report(
+            token, chat_ids, top_results, stock_count, capital, risk_pct, size_mult, market_line, csv_path, single
+        )
+        print(f"Telegram hisobot {len(chat_ids)} ta chatga muvaffaqiyatli yuborildi!")
     elif not demo:
-        print("Eslatma: TELEGRAM_BOT_TOKEN yoki TELEGRAM_CHAT_ID kiritilmagan (faqat konsolga chiqarildi).")
+        print("Eslatma: TELEGRAM_BOT_TOKEN yoki CHAT_ID kiritilmagan.")
 
     return top_results
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="S&P 500 + NASDAQ-100 Swing Telegram Bot v2.0")
+    parser = argparse.ArgumentParser(description="S&P 500 + NASDAQ-100 Swing Telegram Bot v3.0")
     parser.add_argument("--demo", action="store_true", help="Internetsiz sinov rejimi")
+    parser.add_argument("--ticker", type=str, default="", help="Bitta aksiyani tekshirish (masalan: NVDA)")
     args = parser.parse_args()
 
     capital = float(os.getenv("CAPITAL", "10000"))
     risk_pct = float(os.getenv("RISK_PCT", "1.5")) / 100.0
     universe = os.getenv("UNIVERSE", "all").strip().lower()
-    run_pipeline(capital=capital, risk_pct=risk_pct, universe=universe, demo=args.demo)
+    check_ticker = args.ticker or os.getenv("CHECK_TICKER", "").strip()
+    run_pipeline(
+        capital=capital,
+        risk_pct=risk_pct,
+        universe=universe,
+        demo=args.demo,
+        check_ticker=check_ticker or None,
+    )
 
 
 if __name__ == "__main__":
