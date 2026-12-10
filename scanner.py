@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-S&P 500 + NASDAQ-100 10-15 Kunlik Swing-Treyding Skrineri v4.0 (Pro)
-=====================================================================
-Yangiliklar (v4.0):
-1. RS (Nisbiy kuch) vs S&P 500 (SPY): Bozordan tezroq o'sayotgan yetakchi aksiyalarni topadi.
-2. 52 haftalik maksimumga yaqinlik: Tepada qarshiligi kam (0%..-15%) aksiyalarga ustunlik beradi.
-3. Realistik Backtest: +1R da Stop-Loss ni nolga (kirish narxiga) ko'tarish + 0.1% spred/komissiya.
-4. Telegram kartasida "🛡 Nolga o'tish (BE)" narxi — foyda yarmiga yetganda zararsiz rejimga o'tish uchun.
+AQSh Aksiyalari 10-15 Kunlik Swing-Treyding Skrineri v4.1 (Soha + 900 Aksiya + Pro)
+===================================================================================
+Yangiliklar (v4.1):
+1. Keng bozor rejimi ("all900"): S&P 500 + S&P 400 MidCap + NASDAQ-100 (~900 ta eng likvid aksiya).
+2. Soha (sektor) bo'yicha tanlash: it, energy, healthcare, consumer, financials, industrials.
+3. Har bir hisobotda nechta aksiya tekshirilgani va nechta saralangani aniq ko'rsatiladi.
+4. RS vs SPY, 52 haftalik maksimumga yaqinlik, +1R Breakeven narxi va realistik Backtest.
 """
 
 from __future__ import annotations
@@ -36,16 +36,41 @@ FALLBACK_TICKERS = [
 
 SECTOR_UZ = {
     "Technology": "Texnologiya",
+    "Information Technology": "Texnologiya",
     "Healthcare": "Tibbiyot",
+    "Health Care": "Tibbiyot",
     "Industrials": "Sanoat",
     "Financial Services": "Moliya",
+    "Financials": "Moliya",
     "Consumer Cyclical": "Iste'mol",
+    "Consumer Discretionary": "Iste'mol",
     "Consumer Defensive": "Oziq-ovqat/Maishiy",
+    "Consumer Staples": "Oziq-ovqat/Maishiy",
     "Communication Services": "Aloqa/Media",
-    "Energy": "Energetika",
+    "Energy": "Yoqilg'i/Energetika",
     "Utilities": "Kommunal",
     "Real Estate": "Ko'chmas mulk",
     "Basic Materials": "Xomashyo",
+    "Materials": "Xomashyo",
+}
+
+SECTOR_FILTER_MAP = {
+    "it": {"information technology", "technology", "communication services", "telecommunications"},
+    "energy": {"energy"},
+    "healthcare": {"health care", "healthcare"},
+    "consumer": {"consumer staples", "consumer discretionary", "consumer defensive", "consumer cyclical"},
+    "financials": {"financials", "financial services"},
+    "industrials": {"industrials", "materials", "basic materials"},
+}
+
+SECTOR_LABELS_UZ = {
+    "all": "Barcha sohalar",
+    "it": "IT va Texnologiya",
+    "energy": "Yoqilg'i va Energetika",
+    "healthcare": "Tibbiyot",
+    "consumer": "Oziq-ovqat va Iste'mol",
+    "financials": "Moliya va Bank",
+    "industrials": "Sanoat va Xomashyo",
 }
 
 HTTP_HEADERS = {
@@ -98,49 +123,65 @@ class CandidateResult:
     tradingview_url: str = ""
 
 
-def load_universe(universe: str = "all") -> List[str]:
-    """Wikipedia'dan S&P 500 va/yoki NASDAQ-100 tikerlarini yuklaydi (pandas 3.x mos)."""
-    tickers: set[str] = set()
-    try:
-        if universe in ("all", "sp500"):
-            resp = requests.get(
-                "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
-                headers=HTTP_HEADERS,
-                timeout=15,
-            )
-            resp.raise_for_status()
-            tables = pd.read_html(io.StringIO(resp.text))
-            for tbl in tables:
-                if "Symbol" in tbl.columns and len(tbl) >= 400:
-                    for sym in tbl["Symbol"].dropna().astype(str):
-                        tickers.add(sym.strip().replace(".", "-"))
-                    break
-    except Exception as e:
-        print(f"S&P 500 ro'yxati ogohlantirish: {type(e).__name__}: {str(e)[:180]}")
+def _extract_wiki_tickers(url: str, min_rows: int) -> Dict[str, str]:
+    """Wikipedia jadvalidan {ticker: gics_sector} lug'atini qaytaradi."""
+    result: Dict[str, str] = {}
+    resp = requests.get(url, headers=HTTP_HEADERS, timeout=15)
+    resp.raise_for_status()
+    tables = pd.read_html(io.StringIO(resp.text))
+    for tbl in tables:
+        if len(tbl) < min_rows:
+            continue
+        sym_col = next((c for c in ("Symbol", "Ticker") if c in tbl.columns), None)
+        if not sym_col:
+            continue
+        sec_col = next(
+            (c for c in tbl.columns if "sector" in str(c).lower() or "industry" in str(c).lower()),
+            None,
+        )
+        for _, row in tbl.iterrows():
+            sym = str(row[sym_col]).strip().replace(".", "-")
+            if not sym or sym.lower() == "nan":
+                continue
+            sec = str(row[sec_col]).strip() if sec_col and pd.notna(row[sec_col]) else ""
+            result[sym] = sec
+        break
+    return result
 
-    try:
-        if universe in ("all", "nasdaq100"):
-            resp = requests.get(
-                "https://en.wikipedia.org/wiki/Nasdaq-100",
-                headers=HTTP_HEADERS,
-                timeout=15,
-            )
-            resp.raise_for_status()
-            tables = pd.read_html(io.StringIO(resp.text))
-            for tbl in tables:
-                for col in ("Ticker", "Symbol"):
-                    if col in tbl.columns and len(tbl) >= 90:
-                        for sym in tbl[col].dropna().astype(str):
-                            tickers.add(sym.strip().replace(".", "-"))
-                        break
-    except Exception as e:
-        print(f"NASDAQ-100 ro'yxati ogohlantirish: {type(e).__name__}: {str(e)[:180]}")
 
-    if not tickers:
+def load_universe(universe: str = "all", sector_filter: str = "all") -> List[str]:
+    """S&P 500, NASDAQ-100 va ixtiyoriy ravishda S&P 400 (all900) dan soha bo'yicha tikerlarni yuklaydi."""
+    ticker_sectors: Dict[str, str] = {}
+
+    sources = []
+    if universe in ("all", "all900", "sp500"):
+        sources.append(("S&P 500", "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies", 400))
+    if universe in ("all900", "sp400"):
+        sources.append(("S&P 400", "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies", 300))
+    if universe in ("all", "all900", "nasdaq100"):
+        sources.append(("NASDAQ-100", "https://en.wikipedia.org/wiki/Nasdaq-100", 90))
+
+    for name, url, min_rows in sources:
+        try:
+            loaded = _extract_wiki_tickers(url, min_rows)
+            for sym, sec in loaded.items():
+                if sym not in ticker_sectors or (sec and not ticker_sectors[sym]):
+                    ticker_sectors[sym] = sec
+        except Exception as e:
+            print(f"{name} ro'yxati ogohlantirish: {type(e).__name__}: {str(e)[:160]}")
+
+    if not ticker_sectors:
         print("Zaxira ro'yxatdan foydalanilmoqda (80 ta yirik aksiya).")
         return list(FALLBACK_TICKERS)
 
-    return sorted(tickers)
+    sec_key = sector_filter.strip().lower()
+    if sec_key != "all" and sec_key in SECTOR_FILTER_MAP:
+        allowed = SECTOR_FILTER_MAP[sec_key]
+        filtered = [sym for sym, sec in ticker_sectors.items() if sec.lower() in allowed]
+        if filtered:
+            return sorted(filtered)
+
+    return sorted(ticker_sectors.keys())
 
 
 def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
@@ -176,7 +217,6 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def compute_spy_returns(price_map: Dict[str, pd.DataFrame]) -> Tuple[float, float]:
-    """SPY ning 20 kunlik va 60 kunlik foiz o'zgarishini qaytaradi."""
     spy = price_map.get("SPY")
     if spy is None or len(spy) < 65:
         return 0.0, 0.0
@@ -187,7 +227,6 @@ def compute_spy_returns(price_map: Dict[str, pd.DataFrame]) -> Tuple[float, floa
 
 
 def compute_relative_strength(df: pd.DataFrame, spy_ret20: float, spy_ret60: float) -> Tuple[float, float]:
-    """Aksiyaning SPY ga nisbatan kuchi (%) va 52 haftalik maksimumdan masofasi (%) ni hisoblaydi."""
     c = df["Close"].astype(float)
     ret20 = ((float(c.iloc[-1]) / float(c.iloc[-21])) - 1.0) * 100.0 if len(c) >= 21 else 0.0
     ret60 = ((float(c.iloc[-1]) / float(c.iloc[-61])) - 1.0) * 100.0 if len(c) >= 61 else 0.0
@@ -199,7 +238,6 @@ def compute_relative_strength(df: pd.DataFrame, spy_ret20: float, spy_ret60: flo
 
 
 def assess_market_regime(price_map: Dict[str, pd.DataFrame]) -> Tuple[str, float, str]:
-    """SPY va QQQ bo'yicha (bozor_kodi, hajm_koeffitsienti, xabar_qatori) qaytaradi."""
     bull_count = 0
     checked = 0
     details = []
@@ -234,7 +272,6 @@ def assess_market_regime(price_map: Dict[str, pd.DataFrame]) -> Tuple[str, float
 
 
 def score_technical(row: pd.Series, rs_vs_spy: float = 0.0, dist_52w: float = -5.0) -> int:
-    """Texnik tahlil (100 ball): Trend + EMA20 masofa + RSI + Hajm + RS vs SPY + 52w yaqinlik."""
     score = 0
     close = float(row["Close"])
     open_p = float(row["Open"])
@@ -244,32 +281,27 @@ def score_technical(row: pd.Series, rs_vs_spy: float = 0.0, dist_52w: float = -5
     rsi = float(row["RSI14"])
     rel_vol = float(row["RelVol"]) if pd.notna(row["RelVol"]) else 1.0
 
-    # 1. Asosiy trend (25 ball)
     if pd.notna(sma200) and close > sma200 and ema20 > ema50:
         score += 25
     elif ema20 > ema50:
         score += 10
 
-    # 2. EMA20 ga qulay kirish nuqtasi (20 ball)
     dist_ema20 = (close - ema20) / ema20 if ema20 > 0 else 1.0
     if -0.02 <= dist_ema20 <= 0.04:
         score += 20
     elif 0.04 < dist_ema20 <= 0.07:
         score += 8
 
-    # 3. RSI14 momentum (15 ball)
     if 40.0 <= rsi <= 58.0:
         score += 15
     elif 58.0 < rsi <= 65.0:
         score += 8
 
-    # 4. Sham va nisbiy hajm (15 ball)
     if close > open_p and rel_vol >= 1.1:
         score += 15
     elif close > open_p:
         score += 8
 
-    # 5. Nisbiy kuch (RS vs SPY) (15 ball)
     if rs_vs_spy >= 5.0:
         score += 15
     elif rs_vs_spy > 0.0:
@@ -277,7 +309,6 @@ def score_technical(row: pd.Series, rs_vs_spy: float = 0.0, dist_52w: float = -5
     elif rs_vs_spy >= -3.0:
         score += 4
 
-    # 6. 52 haftalik maksimumga yaqinlik (10 ball)
     if dist_52w >= -10.0:
         score += 10
     elif dist_52w >= -18.0:
@@ -330,11 +361,6 @@ def score_fundamentals(fund: FundamentalMetrics) -> Tuple[int, bool]:
 
 
 def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, float, int]:
-    """
-    Realistik 10-15 kunlik backtest:
-    - +1R foydaga yetganda Stop-Loss ni kirish narxiga (Breakeven) ko'taradi.
-    - Har bir savdodan 0.10% spred/komissiya ayiradi.
-    """
     ind = compute_indicators(df)
     r_results: List[float] = []
     i = 200
@@ -347,8 +373,8 @@ def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, fl
         if score_technical(row, rs_vs_spy=1.0, dist_52w=dist52) >= 75 and atr > 0:
             entry = float(row["Close"])
             sl = entry - 1.5 * atr
-            be_trigger = entry + 1.5 * atr  # +1R
-            tp = entry + 3.0 * atr          # +2R
+            be_trigger = entry + 1.5 * atr
+            tp = entry + 3.0 * atr
             risk = max(entry - sl, 0.01)
             active_sl = sl
             exit_p = entry
@@ -363,12 +389,11 @@ def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, fl
                     i = j
                     break
                 if float(bar["High"]) >= be_trigger:
-                    active_sl = entry  # Nolga o'tish (Breakeven)
+                    active_sl = entry
                 if (j - i) == max_hold_days or j == n - 1:
                     exit_p = float(bar["Close"])
                     i = j
                     break
-            # 0.10% real spred/komissiya chegirish
             net_pnl = (exit_p - entry) - (entry * 0.001)
             r_results.append(net_pnl / risk)
         i += 1
@@ -595,13 +620,14 @@ def build_candidate(
 def build_telegram_messages(
     top_results: List[CandidateResult],
     total_scanned: int,
+    shortlist_count: int,
     capital: float,
     risk_pct: float,
     size_mult: float,
     market_line: str,
+    sector_label: str,
     single_ticker: Optional[str] = None,
 ) -> List[str]:
-    """Tartibli va ajralib turadigan o'zbekcha Telegram xabarlarini tayyorlaydi."""
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     eff_risk_usd = capital * risk_pct * size_mult
     if single_ticker:
@@ -610,7 +636,8 @@ def build_telegram_messages(
     else:
         title = f"<b>📊 10–15 KUNLIK SWING TAVSIYALAR (TOP {len(top_results)})</b>"
         subtitle = (
-            f"<i>📅 {date_str} | Tekshirildi: {total_scanned} ta aksiya</i>\n"
+            f"<i>📅 {date_str} | Soha: {html.escape(sector_label)}</i>\n"
+            f"<i>🔎 Tekshirildi: <b>{total_scanned} ta aksiya</b> → {shortlist_count} ta saralandi → TOP {len(top_results)}</i>\n"
             f"<i>💰 Kapital: ${capital:,.0f} | Savdo riski: {risk_pct * size_mult * 100:.2f}% (${eff_risk_usd:,.0f})</i>"
         )
 
@@ -694,16 +721,18 @@ def send_telegram_report(
     chat_ids: List[str],
     top_results: List[CandidateResult],
     total_scanned: int,
+    shortlist_count: int,
     capital: float,
     risk_pct: float,
     size_mult: float,
     market_line: str,
+    sector_label: str,
     csv_path: str,
     single_ticker: Optional[str] = None,
 ) -> None:
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     messages = build_telegram_messages(
-        top_results, total_scanned, capital, risk_pct, size_mult, market_line, single_ticker
+        top_results, total_scanned, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label, single_ticker
     )
     keyboard = build_inline_keyboard(top_results)
 
@@ -731,7 +760,7 @@ def send_telegram_report(
             with open(csv_path, "rb") as f:
                 doc_resp = requests.post(
                     f"https://api.telegram.org/bot{token}/sendDocument",
-                    data={"chat_id": cid, "caption": f"📎 To'liq Excel/CSV jadval — {date_str}"},
+                    data={"chat_id": cid, "caption": f"📎 To'liq jadval ({sector_label}) — {date_str}"},
                     files={"document": (os.path.basename(csv_path), f)},
                     timeout=30,
                 )
@@ -743,8 +772,11 @@ def select_diversified_top(
     candidates: List[CandidateResult],
     top_n: int = 10,
     max_per_sector: int = 2,
+    sector_filter: str = "all",
 ) -> List[CandidateResult]:
-    """Daromad > 0%, RS >= -2%, Backtest (PF >= 1.2, WR >= 45%, savdo >= 5) va sektor muvozanati."""
+    # Agar foydalanuvchi aniq bitta sohani tanlagan bo'lsa, sektor cheklovini olib tashlaymiz
+    effective_max = top_n if sector_filter != "all" else max_per_sector
+
     strict = [
         c for c in candidates
         if c.signal != "EARNINGS XATARI"
@@ -777,7 +809,7 @@ def select_diversified_top(
             if len(selected) >= top_n:
                 break
             sec = c.sector or "Boshqa"
-            if sector_counts.get(sec, 0) >= max_per_sector:
+            if sector_counts.get(sec, 0) >= effective_max:
                 continue
             selected.append(c)
             sector_counts[sec] = sector_counts.get(sec, 0) + 1
@@ -800,11 +832,14 @@ def run_pipeline(
     capital: float,
     risk_pct: float,
     universe: str,
+    sector_filter: str,
     demo: bool,
     check_ticker: Optional[str] = None,
     top_n: int = 10,
 ) -> List[CandidateResult]:
     single = check_ticker.strip().upper().replace(".", "-") if check_ticker else None
+    sec_key = sector_filter.strip().lower() or "all"
+    sector_label = SECTOR_LABELS_UZ.get(sec_key, "Barcha sohalar")
 
     if demo:
         price_map, demo_funds = generate_demo_universe()
@@ -813,9 +848,9 @@ def run_pipeline(
         price_map = download_prices_batched(sorted({single, "SPY", "QQQ"}), chunk_size=10)
         demo_funds = {}
     else:
-        tickers = load_universe(universe)
+        tickers = load_universe(universe, sec_key)
         fetch_list = sorted(set(tickers) | {"SPY", "QQQ"})
-        print(f"Jami {len(tickers)} ta aksiya + SPY/QQQ yuklanmoqda ({universe})...")
+        print(f"Jami {len(tickers)} ta aksiya + SPY/QQQ yuklanmoqda ({universe}, soha: {sec_key})...")
         price_map = download_prices_batched(fetch_list)
         demo_funds = {}
 
@@ -829,7 +864,7 @@ def run_pipeline(
     if single:
         df = price_map.get(single)
         if df is None or len(df) < 50:
-            msg = f"❌ <b>{html.escape(single)}</b> bo'yicha yetarli birja ma'lumoti topilmadi. Tiker kodini tekshiring (masalan: AAPL, NVDA)."
+            msg = f"❌ <b>{html.escape(single)}</b> bo'yicha yetarli birja ma'lumoti topilmadi. Tiker kodini tekshiring."
             print(msg)
             if token and chat_ids and not demo:
                 for cid in chat_ids:
@@ -851,6 +886,7 @@ def run_pipeline(
             res.quality_tier = "ZAXIRA"
         top_results = [res]
         stock_count = 1
+        shortlist_count = 1
     else:
         stock_count = sum(1 for t in price_map if t not in ("SPY", "QQQ"))
         tech_candidates: List[Tuple[str, pd.DataFrame, int, float, float, pd.Series]] = []
@@ -865,7 +901,6 @@ def run_pipeline(
             if close < 10.0 or vol_ma < 1_000_000 or atr <= 0:
                 continue
             rs_vs_spy, dist_52w = compute_relative_strength(df, spy_ret20, spy_ret60)
-            # 52 haftalik maksimumdan -25% dan ko'proq tushgan aksiyalarni chetlab o'tish
             if dist_52w < -25.0:
                 continue
             t_score = score_technical(last, rs_vs_spy=rs_vs_spy, dist_52w=dist_52w)
@@ -877,6 +912,7 @@ def run_pipeline(
             reverse=True,
         )
         shortlist = tech_candidates[:50]
+        shortlist_count = len(shortlist)
 
         evaluated: List[CandidateResult] = []
         for t, df, t_score, rs_vs_spy, dist_52w, last in shortlist:
@@ -886,13 +922,13 @@ def run_pipeline(
                 build_candidate(t, df, t_score, rs_vs_spy, dist_52w, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
             )
 
-        top_results = select_diversified_top(evaluated, top_n=top_n, max_per_sector=2)
+        top_results = select_diversified_top(evaluated, top_n=top_n, max_per_sector=2, sector_filter=sec_key)
 
     csv_path = "swing_top10_natija.csv"
     if top_results and not single:
         pd.DataFrame([r.__dict__ for r in top_results]).to_csv(csv_path, index=False, encoding="utf-8-sig")
 
-    print(f"\n=== TOP {len(top_results)} NATIJALAR (Tekshirildi: {stock_count} ta) ===")
+    print(f"\n=== TOP {len(top_results)} NATIJALAR (Tekshirildi: {stock_count} ta, Saralandi: {shortlist_count} ta) ===")
     if top_results:
         print(
             pd.DataFrame([r.__dict__ for r in top_results])[
@@ -905,14 +941,14 @@ def run_pipeline(
 
     if demo and top_results:
         msgs = build_telegram_messages(
-            top_results, stock_count, capital, risk_pct, size_mult, market_line, single
+            top_results, stock_count, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label, single
         )
         print(f"\n--- TELEGRAM NAMUNASI ({len(msgs)} qism) ---")
         print(msgs[0][:650])
 
     if token and chat_ids and top_results and not demo:
         send_telegram_report(
-            token, chat_ids, top_results, stock_count, capital, risk_pct, size_mult, market_line, csv_path, single
+            token, chat_ids, top_results, stock_count, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label, csv_path, single
         )
         print(f"Telegram hisobot {len(chat_ids)} ta chatga muvaffaqiyatli yuborildi!")
     elif not demo:
@@ -922,19 +958,22 @@ def run_pipeline(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="S&P 500 + NASDAQ-100 Swing Telegram Bot v4.0")
+    parser = argparse.ArgumentParser(description="AQSh Swing Telegram Bot v4.1")
     parser.add_argument("--demo", action="store_true", help="Internetsiz sinov rejimi")
     parser.add_argument("--ticker", type=str, default="", help="Bitta aksiyani tekshirish (masalan: NVDA)")
+    parser.add_argument("--sector", type=str, default="", help="Soha filtri (all, it, energy, healthcare, consumer, financials, industrials)")
     args = parser.parse_args()
 
     capital = float(os.getenv("CAPITAL", "10000"))
     risk_pct = float(os.getenv("RISK_PCT", "1.5")) / 100.0
     universe = os.getenv("UNIVERSE", "all").strip().lower()
+    sector_filter = args.sector or os.getenv("SECTOR_FILTER", "all").strip().lower()
     check_ticker = args.ticker or os.getenv("CHECK_TICKER", "").strip()
     run_pipeline(
         capital=capital,
         risk_pct=risk_pct,
         universe=universe,
+        sector_filter=sector_filter,
         demo=args.demo,
         check_ticker=check_ticker or None,
     )
