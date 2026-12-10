@@ -16,6 +16,8 @@ S&P 500 + NASDAQ-100 10-15 Kunlik Swing-Treyding Skrineri (GitHub Actions -> Tel
 from __future__ import annotations
 
 import argparse
+import html
+import io
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -78,7 +80,7 @@ class CandidateResult:
 
 
 def load_universe(universe: str = "all") -> List[str]:
-    """Wikipedia'dan S&P 500 va/yoki NASDAQ-100 tikerlarini yuklaydi."""
+    """Wikipedia'dan S&P 500 va/yoki NASDAQ-100 tikerlarini yuklaydi (pandas 3.x mos)."""
     tickers: set[str] = set()
     try:
         if universe in ("all", "sp500"):
@@ -87,11 +89,15 @@ def load_universe(universe: str = "all") -> List[str]:
                 headers=HTTP_HEADERS,
                 timeout=15,
             )
-            tables = pd.read_html(resp.text)
-            for sym in tables[0]["Symbol"].dropna().astype(str):
-                tickers.add(sym.strip().replace(".", "-"))
+            resp.raise_for_status()
+            tables = pd.read_html(io.StringIO(resp.text))
+            for tbl in tables:
+                if "Symbol" in tbl.columns and len(tbl) >= 400:
+                    for sym in tbl["Symbol"].dropna().astype(str):
+                        tickers.add(sym.strip().replace(".", "-"))
+                    break
     except Exception as e:
-        print(f"S&P 500 ro'yxatini yuklashda ogohlantirish: {e}")
+        print(f"S&P 500 ro'yxatini yuklashda ogohlantirish: {type(e).__name__}: {str(e)[:200]}")
 
     try:
         if universe in ("all", "nasdaq100"):
@@ -100,7 +106,8 @@ def load_universe(universe: str = "all") -> List[str]:
                 headers=HTTP_HEADERS,
                 timeout=15,
             )
-            tables = pd.read_html(resp.text)
+            resp.raise_for_status()
+            tables = pd.read_html(io.StringIO(resp.text))
             for tbl in tables:
                 for col in ("Ticker", "Symbol"):
                     if col in tbl.columns and len(tbl) >= 90:
@@ -108,7 +115,7 @@ def load_universe(universe: str = "all") -> List[str]:
                             tickers.add(sym.strip().replace(".", "-"))
                         break
     except Exception as e:
-        print(f"NASDAQ-100 ro'yxatini yuklashda ogohlantirish: {e}")
+        print(f"NASDAQ-100 ro'yxatini yuklashda ogohlantirish: {type(e).__name__}: {str(e)[:200]}")
 
     if not tickers:
         print("Zaxira ro'yxatdan foydalanilmoqda (80 ta yirik aksiya).")
@@ -391,10 +398,12 @@ def send_telegram_report(
         badge = "🟢" if r.signal == "KUCHLI KIRISH" else ("🔴" if r.signal == "EARNINGS XATARI" else "🔵")
         pe_s = f"{r.pe_ratio:.1f}" if r.pe_ratio is not None else "—"
         rev_s = f"{r.rev_growth_pct:.0f}%" if r.rev_growth_pct is not None else "—"
+        safe_ticker = html.escape(r.ticker)
+        safe_earn = html.escape(r.earnings_15d)
         lines.append(
-            f"{idx}. {badge} <b>{r.ticker}</b> — ${r.close:.2f} | Ball: <b>{r.total_score}</b> (T:{r.tech_score}/F:{r.fund_score})\n"
+            f"{idx}. {badge} <b>{safe_ticker}</b> — ${r.close:.2f} | Ball: <b>{r.total_score}</b> (T:{r.tech_score}/F:{r.fund_score})\n"
             f"   SL: ${r.stop_loss:.2f} | TP: ${r.take_profit:.2f} | Hajm: <b>{r.shares} dona</b>\n"
-            f"   P/E: {pe_s} | Daromad: {rev_s} | Earnings: {r.earnings_15d}\n"
+            f"   P/E: {pe_s} | Daromad: {rev_s} | Earnings: {safe_earn}\n"
             f"   Backtest: WR {r.bt_win_rate:.0f}% | PF {r.bt_profit_factor:.2f} ({r.bt_trades} savdo)"
         )
 
@@ -406,16 +415,20 @@ def send_telegram_report(
         json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"},
         timeout=20,
     )
+    if not resp.ok:
+        print(f"Telegram sendMessage xatosi ({resp.status_code}): {resp.text}")
     resp.raise_for_status()
 
     if os.path.exists(csv_path):
         with open(csv_path, "rb") as f:
-            requests.post(
+            doc_resp = requests.post(
                 f"https://api.telegram.org/bot{token}/sendDocument",
                 data={"chat_id": chat_id, "caption": f"To'liq jadval (Excel/CSV) — {date_str}"},
                 files={"document": (os.path.basename(csv_path), f)},
                 timeout=30,
             )
+            if not doc_resp.ok:
+                print(f"Telegram sendDocument xatosi ({doc_resp.status_code}): {doc_resp.text}")
 
 
 def run_pipeline(
@@ -530,20 +543,3 @@ def run_pipeline(
         print("Telegram hisobot muvaffaqiyatli yuborildi!")
     elif not demo:
         print("Eslatma: TELEGRAM_BOT_TOKEN yoki TELEGRAM_CHAT_ID kiritilmagan (faqat konsolga chiqarildi).")
-
-    return top_results
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="S&P 500 + NASDAQ-100 Swing Telegram Bot")
-    parser.add_argument("--demo", action="store_true", help="Internetsiz sinov rejimi")
-    args = parser.parse_args()
-
-    capital = float(os.getenv("CAPITAL", "10000"))
-    risk_pct = float(os.getenv("RISK_PCT", "1.5")) / 100.0
-    universe = os.getenv("UNIVERSE", "all").strip().lower()
-    run_pipeline(capital=capital, risk_pct=risk_pct, universe=universe, demo=args.demo)
-
-
-if __name__ == "__main__":
-    main()
