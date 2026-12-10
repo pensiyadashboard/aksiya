@@ -575,21 +575,24 @@ def build_telegram_messages(
 
         prefix = "" if single_ticker else f"{idx}. "
         extra_single = (
-            f"\n   📊 Holat: <b>{html.escape(r.signal)}</b> (Texnik: {r.tech_score} | Fund: {r.fund_score}) | RSI: {r.rsi14} | ROE: {roe_s}"
+            f"\nHolat: <b>{html.escape(r.signal)}</b> (Texnik {r.tech_score} / Fund {r.fund_score}) · RSI {r.rsi14} · ROE {roe_s}"
             if single_ticker
             else ""
         )
 
+        sep = "━━━━━━━━━━━━━━━\n" if not single_ticker else ""
         blocks.append(
-            f"{prefix}{badge} <b>{safe_ticker}</b> ({safe_sec}) — <b>${r.close:.2f}</b> | Ball: <b>{r.total_score}/100</b>{tier_note}{extra_single}\n"
-            f"   🛑 Stop: ${r.stop_loss:.2f} (-{r.stop_pct:.1f}%) | 🎯 Maqsad: ${r.take_profit:.2f} (+{r.target_pct:.1f}%)\n"
-            f"   📦 Hajm: <b>{r.shares} dona</b> (~${r.position_value:,.0f}) | P/E: {pe_s} | Daromad: {rev_s}\n"
-            f"   📈 15k tarix: <b>{r.bt_win_rate:.0f}% yutuq</b> | Foyda koeff: <b>{r.bt_profit_factor:.2f}</b> ({r.bt_trades} savdo) | Hisobot: {safe_earn}\n"
-            f"   🔗 <a href=\"{tv_url}\">TradingView grafik</a> • <a href=\"{yf_url}\">Yahoo</a>"
+            f"{sep}{prefix}{badge} <b>{safe_ticker}</b> · <i>{safe_sec}</i>{tier_note}\n"
+            f"Narx: <b>${r.close:.2f}</b>  |  Ball: <b>{r.total_score}/100</b>{extra_single}\n"
+            f"🎯 Maqsad: <b>${r.take_profit:.2f}</b> (+{r.target_pct:.1f}%)\n"
+            f"🛑 Stop: <b>${r.stop_loss:.2f}</b> (-{r.stop_pct:.1f}%)\n"
+            f"📦 Hajm: <b>{r.shares} dona</b> (~${r.position_value:,.0f})\n"
+            f"📊 P/E: {pe_s} · Daromad: {rev_s} · Tarix: {r.bt_win_rate:.0f}% (PF {r.bt_profit_factor:.2f})\n"
+            f"📅 Hisobot: {safe_earn}  |  <a href=\"{tv_url}\">Grafik ↗</a> · <a href=\"{yf_url}\">Yahoo ↗</a>"
         )
 
     footer = (
-        "\n<i>💡 Qoida: Grafikda trend yuqoriga bo'lsa kiring, Stop-Loss ni darhol qo'ying "
+        "\n\n━━━━━━━━━━━━━━━\n<i>💡 Qoida: Grafikda trend yuqoriga bo'lsa kiring, Stop-Loss ni darhol qo'ying "
         "va savdoni 10–15 ish kunida yoping.</i>"
     )
 
