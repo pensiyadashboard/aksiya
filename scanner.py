@@ -543,3 +543,20 @@ def run_pipeline(
         print("Telegram hisobot muvaffaqiyatli yuborildi!")
     elif not demo:
         print("Eslatma: TELEGRAM_BOT_TOKEN yoki TELEGRAM_CHAT_ID kiritilmagan (faqat konsolga chiqarildi).")
+
+    return top_results
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="S&P 500 + NASDAQ-100 Swing Telegram Bot")
+    parser.add_argument("--demo", action="store_true", help="Internetsiz sinov rejimi")
+    args = parser.parse_args()
+
+    capital = float(os.getenv("CAPITAL", "10000"))
+    risk_pct = float(os.getenv("RISK_PCT", "1.5")) / 100.0
+    universe = os.getenv("UNIVERSE", "all").strip().lower()
+    run_pipeline(capital=capital, risk_pct=risk_pct, universe=universe, demo=args.demo)
+
+
+if __name__ == "__main__":
+    main()
