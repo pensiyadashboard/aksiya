@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """
-S&P 500 + NASDAQ-100 10-15 Kunlik Swing-Treyding Skrineri v3.0 (GitHub Actions -> Telegram)
-===========================================================================================
-Yangiliklar (v3.0):
-1. Manfiy daromadli kompaniyalarni filtrlash (Daromad > 0%) va ishonchli Backtest (>= 5 savdo).
-2. Chuqurroq Earnings sanasi qidiruvi (tk.info + tk.calendar).
-3. Bozor holatiga qarab avtomatik hajm moslashuvi (Pasayishda 50%, Aralashda 75%).
-4. Bitta aksiyani tezkor tekshirish rejimi (--ticker / CHECK_TICKER, masalan: NVDA).
-5. Ruxsat berilgan foydalanuvchilar uchun TARGET_CHAT_ID qo'llab-quvvatlashi.
+S&P 500 + NASDAQ-100 10-15 Kunlik Swing-Treyding Skrineri v4.0 (Pro)
+=====================================================================
+Yangiliklar (v4.0):
+1. RS (Nisbiy kuch) vs S&P 500 (SPY): Bozordan tezroq o'sayotgan yetakchi aksiyalarni topadi.
+2. 52 haftalik maksimumga yaqinlik: Tepada qarshiligi kam (0%..-15%) aksiyalarga ustunlik beradi.
+3. Realistik Backtest: +1R da Stop-Loss ni nolga (kirish narxiga) ko'tarish + 0.1% spred/komissiya.
+4. Telegram kartasida "🛡 Nolga o'tish (BE)" narxi — foyda yarmiga yetganda zararsiz rejimga o'tish uchun.
 """
 
 from __future__ import annotations
@@ -74,6 +73,8 @@ class CandidateResult:
     fund_score: int
     total_score: int
     signal: str
+    rs_vs_spy_pct: float
+    dist_52w_high_pct: float
     pe_ratio: Optional[float]
     rev_growth_pct: Optional[float]
     debt_to_equity: Optional[float]
@@ -83,6 +84,7 @@ class CandidateResult:
     rel_volume: float
     stop_loss: float
     stop_pct: float
+    breakeven_price: float
     take_profit: float
     target_pct: float
     rr_ratio: float
@@ -151,6 +153,7 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     data["EMA20"] = close.ewm(span=20, adjust=False).mean()
     data["EMA50"] = close.ewm(span=50, adjust=False).mean()
     data["SMA200"] = close.rolling(window=200, min_periods=200).mean()
+    data["High252"] = high.rolling(window=252, min_periods=60).max()
 
     delta = close.diff()
     gain = delta.clip(lower=0.0)
@@ -170,6 +173,29 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     data["VolMA20"] = vol.rolling(window=20, min_periods=20).mean()
     data["RelVol"] = vol / data["VolMA20"].replace(0, np.nan)
     return data
+
+
+def compute_spy_returns(price_map: Dict[str, pd.DataFrame]) -> Tuple[float, float]:
+    """SPY ning 20 kunlik va 60 kunlik foiz o'zgarishini qaytaradi."""
+    spy = price_map.get("SPY")
+    if spy is None or len(spy) < 65:
+        return 0.0, 0.0
+    c = spy["Close"].astype(float)
+    ret20 = ((float(c.iloc[-1]) / float(c.iloc[-21])) - 1.0) * 100.0
+    ret60 = ((float(c.iloc[-1]) / float(c.iloc[-61])) - 1.0) * 100.0
+    return ret20, ret60
+
+
+def compute_relative_strength(df: pd.DataFrame, spy_ret20: float, spy_ret60: float) -> Tuple[float, float]:
+    """Aksiyaning SPY ga nisbatan kuchi (%) va 52 haftalik maksimumdan masofasi (%) ni hisoblaydi."""
+    c = df["Close"].astype(float)
+    ret20 = ((float(c.iloc[-1]) / float(c.iloc[-21])) - 1.0) * 100.0 if len(c) >= 21 else 0.0
+    ret60 = ((float(c.iloc[-1]) / float(c.iloc[-61])) - 1.0) * 100.0 if len(c) >= 61 else 0.0
+    rs_vs_spy = round(0.5 * (ret20 - spy_ret20) + 0.5 * (ret60 - spy_ret60), 1)
+
+    high_52w = float(df["High"].astype(float).tail(252).max())
+    dist_52w = round(((float(c.iloc[-1]) - high_52w) / high_52w) * 100.0, 1) if high_52w > 0 else 0.0
+    return rs_vs_spy, dist_52w
 
 
 def assess_market_regime(price_map: Dict[str, pd.DataFrame]) -> Tuple[str, float, str]:
@@ -207,7 +233,8 @@ def assess_market_regime(price_map: Dict[str, pd.DataFrame]) -> Tuple[str, float
     return "PASAYISHDA", 0.50, f"🔴 <b>Bozor pasayishda</b> ({summary}) — himoya rejimi (hajm 50%)"
 
 
-def score_technical(row: pd.Series) -> int:
+def score_technical(row: pd.Series, rs_vs_spy: float = 0.0, dist_52w: float = -5.0) -> int:
+    """Texnik tahlil (100 ball): Trend + EMA20 masofa + RSI + Hajm + RS vs SPY + 52w yaqinlik."""
     score = 0
     close = float(row["Close"])
     open_p = float(row["Open"])
@@ -217,26 +244,45 @@ def score_technical(row: pd.Series) -> int:
     rsi = float(row["RSI14"])
     rel_vol = float(row["RelVol"]) if pd.notna(row["RelVol"]) else 1.0
 
+    # 1. Asosiy trend (25 ball)
     if pd.notna(sma200) and close > sma200 and ema20 > ema50:
-        score += 35
+        score += 25
     elif ema20 > ema50:
-        score += 15
+        score += 10
 
+    # 2. EMA20 ga qulay kirish nuqtasi (20 ball)
     dist_ema20 = (close - ema20) / ema20 if ema20 > 0 else 1.0
     if -0.02 <= dist_ema20 <= 0.04:
-        score += 25
+        score += 20
     elif 0.04 < dist_ema20 <= 0.07:
-        score += 10
+        score += 8
 
+    # 3. RSI14 momentum (15 ball)
     if 40.0 <= rsi <= 58.0:
-        score += 20
+        score += 15
     elif 58.0 < rsi <= 65.0:
-        score += 10
+        score += 8
 
+    # 4. Sham va nisbiy hajm (15 ball)
     if close > open_p and rel_vol >= 1.1:
-        score += 20
+        score += 15
     elif close > open_p:
+        score += 8
+
+    # 5. Nisbiy kuch (RS vs SPY) (15 ball)
+    if rs_vs_spy >= 5.0:
+        score += 15
+    elif rs_vs_spy > 0.0:
         score += 10
+    elif rs_vs_spy >= -3.0:
+        score += 4
+
+    # 6. 52 haftalik maksimumga yaqinlik (10 ball)
+    if dist_52w >= -10.0:
+        score += 10
+    elif dist_52w >= -18.0:
+        score += 5
+
     return score
 
 
@@ -284,7 +330,11 @@ def score_fundamentals(fund: FundamentalMetrics) -> Tuple[int, bool]:
 
 
 def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, float, int]:
-    """10-15 kunlik strategiya bo'yicha (Win-Rate %, Profit Factor, savdolar soni) qaytaradi."""
+    """
+    Realistik 10-15 kunlik backtest:
+    - +1R foydaga yetganda Stop-Loss ni kirish narxiga (Breakeven) ko'taradi.
+    - Har bir savdodan 0.10% spred/komissiya ayiradi.
+    """
     ind = compute_indicators(df)
     r_results: List[float] = []
     i = 200
@@ -292,33 +342,41 @@ def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, fl
     while i < n - 1:
         row = ind.iloc[i]
         atr = float(row["ATR14"])
-        if score_technical(row) >= 80 and atr > 0:
+        high252 = float(row["High252"]) if pd.notna(row["High252"]) else float(row["Close"])
+        dist52 = ((float(row["Close"]) - high252) / high252) * 100.0 if high252 > 0 else 0.0
+        if score_technical(row, rs_vs_spy=1.0, dist_52w=dist52) >= 75 and atr > 0:
             entry = float(row["Close"])
             sl = entry - 1.5 * atr
-            tp = entry + 3.0 * atr
+            be_trigger = entry + 1.5 * atr  # +1R
+            tp = entry + 3.0 * atr          # +2R
             risk = max(entry - sl, 0.01)
+            active_sl = sl
             exit_p = entry
             for j in range(i + 1, min(i + 1 + max_hold_days, n)):
                 bar = ind.iloc[j]
-                if float(bar["Low"]) <= sl:
-                    exit_p = sl
+                if float(bar["Low"]) <= active_sl:
+                    exit_p = active_sl
                     i = j
                     break
                 if float(bar["High"]) >= tp:
                     exit_p = tp
                     i = j
                     break
+                if float(bar["High"]) >= be_trigger:
+                    active_sl = entry  # Nolga o'tish (Breakeven)
                 if (j - i) == max_hold_days or j == n - 1:
                     exit_p = float(bar["Close"])
                     i = j
                     break
-            r_results.append((exit_p - entry) / risk)
+            # 0.10% real spred/komissiya chegirish
+            net_pnl = (exit_p - entry) - (entry * 0.001)
+            r_results.append(net_pnl / risk)
         i += 1
 
     if not r_results:
         return 0.0, 0.0, 0
-    wins = [r for r in r_results if r > 0]
-    losses = [r for r in r_results if r < 0]
+    wins = [r for r in r_results if r > 0.05]
+    losses = [r for r in r_results if r < -0.05]
     wr = round((len(wins) / len(r_results)) * 100.0, 1)
     gross_p = sum(wins)
     gross_l = abs(sum(losses))
@@ -327,7 +385,6 @@ def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, fl
 
 
 def download_prices_batched(tickers: List[str], chunk_size: int = 80) -> Dict[str, pd.DataFrame]:
-    """yfinance orqali aksiyalarni paketlab tez yuklaydi."""
     import yfinance as yf
 
     price_map: Dict[str, pd.DataFrame] = {}
@@ -392,7 +449,6 @@ def fetch_fundamental(ticker: str) -> FundamentalMetrics:
             if d >= 0:
                 days_earn = d
 
-        # Qo'shimcha: tk.calendar orqali hisobot sanasini qidirish
         if days_earn is None:
             try:
                 cal = tk.calendar
@@ -435,7 +491,7 @@ def generate_demo_universe() -> Tuple[Dict[str, pd.DataFrame], Dict[str, Fundame
     funds: Dict[str, FundamentalMetrics] = {}
 
     for idx, (t, sec) in enumerate(demo_items):
-        drift = 0.0010 + (idx % 3) * 0.0003
+        drift = 0.0005 if t in ("SPY", "QQQ") else 0.0011 + (idx % 3) * 0.0003
         returns = rng.normal(drift, 0.014, size=len(dates))
         close = 120.0 * np.exp(np.cumsum(returns))
         open_p = close * (1.0 - np.abs(rng.normal(0.003, 0.003, size=len(dates))))
@@ -462,6 +518,8 @@ def build_candidate(
     ticker: str,
     df: pd.DataFrame,
     t_score: int,
+    rs_vs_spy: float,
+    dist_52w: float,
     last: pd.Series,
     fund: FundamentalMetrics,
     capital: float,
@@ -476,9 +534,9 @@ def build_candidate(
 
     if fund.earnings_risk_15d:
         signal = "EARNINGS XATARI"
-    elif total_score >= 78 and t_score >= 70:
+    elif total_score >= 76 and t_score >= 68:
         signal = "KUCHLI KIRISH"
-    elif total_score >= 62:
+    elif total_score >= 60:
         signal = "KUZATUV"
     else:
         signal = "KUTISH"
@@ -486,6 +544,7 @@ def build_candidate(
     close = float(last["Close"])
     atr = float(last["ATR14"])
     sl = round(close - 1.5 * atr, 2)
+    be_price = round(close + 1.5 * atr, 2)
     tp = round(close + 3.0 * atr, 2)
     risk_ps = max(close - sl, 0.01)
     effective_risk = risk_pct * size_mult
@@ -508,6 +567,8 @@ def build_candidate(
         fund_score=f_score,
         total_score=total_score,
         signal=signal,
+        rs_vs_spy_pct=rs_vs_spy,
+        dist_52w_high_pct=dist_52w,
         pe_ratio=round(fund.pe_ratio, 1) if fund.pe_ratio is not None else None,
         rev_growth_pct=round(fund.revenue_growth_pct, 1) if fund.revenue_growth_pct is not None else None,
         debt_to_equity=round(fund.debt_to_equity, 2) if fund.debt_to_equity is not None else None,
@@ -517,6 +578,7 @@ def build_candidate(
         rel_volume=round(float(last["RelVol"]) if pd.notna(last["RelVol"]) else 1.0, 2),
         stop_loss=sl,
         stop_pct=stop_pct,
+        breakeven_price=be_price,
         take_profit=tp,
         target_pct=target_pct,
         rr_ratio=round((tp - close) / risk_ps, 2),
@@ -539,7 +601,7 @@ def build_telegram_messages(
     market_line: str,
     single_ticker: Optional[str] = None,
 ) -> List[str]:
-    """Tushunarli o'zbekcha Telegram xabarlarini tayyorlaydi."""
+    """Tartibli va ajralib turadigan o'zbekcha Telegram xabarlarini tayyorlaydi."""
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     eff_risk_usd = capital * risk_pct * size_mult
     if single_ticker:
@@ -566,6 +628,7 @@ def build_telegram_messages(
         pe_s = f"{r.pe_ratio:.1f}" if r.pe_ratio is not None else "—"
         rev_s = f"{r.rev_growth_pct:+.0f}%" if r.rev_growth_pct is not None else "—"
         roe_s = f"{r.roe_pct:.0f}%" if r.roe_pct is not None else "—"
+        rs_s = f"{r.rs_vs_spy_pct:+.1f}%"
         safe_ticker = html.escape(r.ticker)
         safe_sec = html.escape(r.sector)
         safe_earn = html.escape(r.earnings_15d)
@@ -585,15 +648,17 @@ def build_telegram_messages(
             f"{sep}{prefix}{badge} <b>{safe_ticker}</b> · <i>{safe_sec}</i>{tier_note}\n"
             f"Narx: <b>${r.close:.2f}</b>  |  Ball: <b>{r.total_score}/100</b>{extra_single}\n"
             f"🎯 Maqsad: <b>${r.take_profit:.2f}</b> (+{r.target_pct:.1f}%)\n"
+            f"🛡 Nolga o'tish: <b>${r.breakeven_price:.2f}</b>\n"
             f"🛑 Stop: <b>${r.stop_loss:.2f}</b> (-{r.stop_pct:.1f}%)\n"
             f"📦 Hajm: <b>{r.shares} dona</b> (~${r.position_value:,.0f})\n"
-            f"📊 P/E: {pe_s} · Daromad: {rev_s} · Tarix: {r.bt_win_rate:.0f}% (PF {r.bt_profit_factor:.2f})\n"
-            f"📅 Hisobot: {safe_earn}  |  <a href=\"{tv_url}\">Grafik ↗</a> · <a href=\"{yf_url}\">Yahoo ↗</a>"
+            f"📊 P/E: {pe_s} · Daromad: {rev_s} · Bozordan kuchi: {rs_s}\n"
+            f"📈 Tarix: <b>{r.bt_win_rate:.0f}%</b> (PF {r.bt_profit_factor:.2f}, {r.bt_trades} savdo) · Hisobot: {safe_earn}\n"
+            f"🔗 <a href=\"{tv_url}\">Grafik ↗</a> · <a href=\"{yf_url}\">Yahoo ↗</a>"
         )
 
     footer = (
-        "\n\n━━━━━━━━━━━━━━━\n<i>💡 Qoida: Grafikda trend yuqoriga bo'lsa kiring, Stop-Loss ni darhol qo'ying "
-        "va savdoni 10–15 ish kunida yoping.</i>"
+        "\n\n━━━━━━━━━━━━━━━\n<i>💡 Qoida: Narx 🛡 Nolga o'tish darajasiga yetganda Stop-Loss ni "
+        "kirish narxingizga ko'taring (zararsiz savdo).</i>"
     )
 
     messages: List[str] = []
@@ -679,16 +744,17 @@ def select_diversified_top(
     top_n: int = 10,
     max_per_sector: int = 2,
 ) -> List[CandidateResult]:
-    """Daromad > 0%, Backtest (PF >= 1.2, WR >= 45%, savdo >= 5) va sektor muvozanati bo'yicha saralaydi."""
+    """Daromad > 0%, RS >= -2%, Backtest (PF >= 1.2, WR >= 45%, savdo >= 5) va sektor muvozanati."""
     strict = [
         c for c in candidates
         if c.signal != "EARNINGS XATARI"
         and (c.rev_growth_pct is None or c.rev_growth_pct > 0.0)
+        and c.rs_vs_spy_pct >= -2.0
         and c.bt_profit_factor >= 1.2
         and c.bt_win_rate >= 45.0
         and c.bt_trades >= 5
     ]
-    strict.sort(key=lambda r: (r.total_score, r.bt_profit_factor, r.bt_win_rate), reverse=True)
+    strict.sort(key=lambda r: (r.total_score, r.rs_vs_spy_pct, r.bt_profit_factor), reverse=True)
 
     backup = [
         c for c in candidates
@@ -754,7 +820,8 @@ def run_pipeline(
         demo_funds = {}
 
     market_code, size_mult, market_line = assess_market_regime(price_map)
-    print(f"Bozor holati: {market_code} (hajm koeffitsienti: {size_mult:.2f})")
+    spy_ret20, spy_ret60 = compute_spy_returns(price_map)
+    print(f"Bozor holati: {market_code} (hajm koeffitsienti: {size_mult:.2f}, SPY 20k: {spy_ret20:+.1f}%)")
 
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_ids = resolve_target_chat_ids()
@@ -775,17 +842,18 @@ def run_pipeline(
 
         ind = compute_indicators(df)
         last = ind.iloc[-1]
-        t_score = score_technical(last)
+        rs_vs_spy, dist_52w = compute_relative_strength(df, spy_ret20, spy_ret60)
+        t_score = score_technical(last, rs_vs_spy=rs_vs_spy, dist_52w=dist_52w)
         wr, pf, cnt = quick_backtest(df)
         fund = demo_funds.get(single, FundamentalMetrics()) if demo else fetch_fundamental(single)
-        res = build_candidate(single, df, t_score, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
+        res = build_candidate(single, df, t_score, rs_vs_spy, dist_52w, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
         if pf < 1.2 or wr < 45.0 or cnt < 5:
             res.quality_tier = "ZAXIRA"
         top_results = [res]
         stock_count = 1
     else:
         stock_count = sum(1 for t in price_map if t not in ("SPY", "QQQ"))
-        tech_candidates: List[Tuple[str, pd.DataFrame, int, pd.Series]] = []
+        tech_candidates: List[Tuple[str, pd.DataFrame, int, float, float, pd.Series]] = []
         for t, df in price_map.items():
             if t in ("SPY", "QQQ"):
                 continue
@@ -796,22 +864,26 @@ def run_pipeline(
             atr = float(last["ATR14"]) if pd.notna(last["ATR14"]) else 0.0
             if close < 10.0 or vol_ma < 1_000_000 or atr <= 0:
                 continue
-            t_score = score_technical(last)
-            if t_score >= 65:
-                tech_candidates.append((t, df, t_score, last))
+            rs_vs_spy, dist_52w = compute_relative_strength(df, spy_ret20, spy_ret60)
+            # 52 haftalik maksimumdan -25% dan ko'proq tushgan aksiyalarni chetlab o'tish
+            if dist_52w < -25.0:
+                continue
+            t_score = score_technical(last, rs_vs_spy=rs_vs_spy, dist_52w=dist_52w)
+            if t_score >= 60:
+                tech_candidates.append((t, df, t_score, rs_vs_spy, dist_52w, last))
 
         tech_candidates.sort(
-            key=lambda x: (x[2], float(x[3]["RelVol"]) if pd.notna(x[3]["RelVol"]) else 0.0),
+            key=lambda x: (x[2], x[3], float(x[5]["RelVol"]) if pd.notna(x[5]["RelVol"]) else 0.0),
             reverse=True,
         )
         shortlist = tech_candidates[:50]
 
         evaluated: List[CandidateResult] = []
-        for t, df, t_score, last in shortlist:
+        for t, df, t_score, rs_vs_spy, dist_52w, last in shortlist:
             wr, pf, cnt = quick_backtest(df)
             fund = demo_funds[t] if demo else fetch_fundamental(t)
             evaluated.append(
-                build_candidate(t, df, t_score, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
+                build_candidate(t, df, t_score, rs_vs_spy, dist_52w, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
             )
 
         top_results = select_diversified_top(evaluated, top_n=top_n, max_per_sector=2)
@@ -825,8 +897,8 @@ def run_pipeline(
         print(
             pd.DataFrame([r.__dict__ for r in top_results])[
                 [
-                    "ticker", "sector", "close", "total_score", "quality_tier",
-                    "stop_loss", "take_profit", "shares", "bt_win_rate", "bt_profit_factor", "bt_trades",
+                    "ticker", "sector", "close", "total_score", "rs_vs_spy_pct",
+                    "stop_loss", "breakeven_price", "take_profit", "shares", "bt_win_rate", "bt_profit_factor",
                 ]
             ].to_string(index=False)
         )
@@ -836,7 +908,7 @@ def run_pipeline(
             top_results, stock_count, capital, risk_pct, size_mult, market_line, single
         )
         print(f"\n--- TELEGRAM NAMUNASI ({len(msgs)} qism) ---")
-        print(msgs[0][:600])
+        print(msgs[0][:650])
 
     if token and chat_ids and top_results and not demo:
         send_telegram_report(
@@ -850,7 +922,7 @@ def run_pipeline(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="S&P 500 + NASDAQ-100 Swing Telegram Bot v3.0")
+    parser = argparse.ArgumentParser(description="S&P 500 + NASDAQ-100 Swing Telegram Bot v4.0")
     parser.add_argument("--demo", action="store_true", help="Internetsiz sinov rejimi")
     parser.add_argument("--ticker", type=str, default="", help="Bitta aksiyani tekshirish (masalan: NVDA)")
     args = parser.parse_args()
