@@ -2,6 +2,7 @@ name: 10-15 Kunlik Swing Skriner (Telegram)
 
 on:
   schedule:
+    # Har dushanba va chorshanba 13:00 UTC (= Toshkent vaqti bilan 18:00)
     - cron: '0 13 * * 1,3'
   workflow_dispatch:
     inputs:
@@ -14,9 +15,17 @@ on:
         required: false
         default: '1.5'
       universe:
-        description: 'Bozor (all, sp500, nasdaq100)'
+        description: 'Bozor (all = S&P500 + NASDAQ100, sp500, nasdaq100)'
         required: false
         default: 'all'
+      target_chat_id:
+        description: 'Natija yuboriladigan Telegram chat ID'
+        required: false
+        default: ''
+      check_ticker:
+        description: 'Faqat 1 ta aksiyani tekshirish (masalan: NVDA)'
+        required: false
+        default: ''
 
 jobs:
   scan-and-notify:
@@ -34,11 +43,13 @@ jobs:
       - name: Kutubxonalarni o'rnatish
         run: pip install -r requirements.txt
 
-      - name: S&P 500 va NASDAQ-100 ni skrinning qilish
+      - name: S&P 500 va NASDAQ-100 ni skrinning qilish va Telegram ga yuborish
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TARGET_CHAT_ID: ${{ github.event.inputs.target_chat_id || '' }}
+          CHECK_TICKER: ${{ github.event.inputs.check_ticker || '' }}
           CAPITAL: ${{ github.event.inputs.capital || '10000' }}
           RISK_PCT: ${{ github.event.inputs.risk_pct || '1.5' }}
           UNIVERSE: ${{ github.event.inputs.universe || 'all' }}
-        run: python scanner.py
+        run: python -u scanner.py
