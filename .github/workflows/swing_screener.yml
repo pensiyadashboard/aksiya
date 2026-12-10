@@ -1,0 +1,44 @@
+name: 10-15 Kunlik Swing Skriner (Telegram)
+
+on:
+  schedule:
+    - cron: '0 13 * * 1,3'
+  workflow_dispatch:
+    inputs:
+      capital:
+        description: 'Savdo kapitali ($)'
+        required: false
+        default: '10000'
+      risk_pct:
+        description: 'Bitta savdodagi risk (%)'
+        required: false
+        default: '1.5'
+      universe:
+        description: 'Bozor (all, sp500, nasdaq100)'
+        required: false
+        default: 'all'
+
+jobs:
+  scan-and-notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Loyihani yuklab olish
+        uses: actions/checkout@v4
+
+      - name: Python 3.12 ni sozlash
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Kutubxonalarni o'rnatish
+        run: pip install -r requirements.txt
+
+      - name: S&P 500 va NASDAQ-100 ni skrinning qilish
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CAPITAL: ${{ github.event.inputs.capital || '10000' }}
+          RISK_PCT: ${{ github.event.inputs.risk_pct || '1.5' }}
+          UNIVERSE: ${{ github.event.inputs.universe || 'all' }}
+        run: python scanner.py
