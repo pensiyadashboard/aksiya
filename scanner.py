@@ -109,6 +109,8 @@ class CandidateResult:
     rel_volume: float
     stop_loss: float
     stop_pct: float
+    ema20_support: float
+    entry_advice: str
     breakeven_price: float
     take_profit: float
     target_pct: float
@@ -567,8 +569,18 @@ def build_candidate(
         signal = "KUTISH"
 
     close = float(last["Close"])
+    ema20 = float(last["EMA20"])
     atr = float(last["ATR14"])
     sl = round(close - 1.5 * atr, 2)
+    dist_ema20_pct = ((close - ema20) / ema20) * 100.0 if ema20 > 0 else 0.0
+    zone_low = round(max(sl + 0.3 * atr, min(ema20, close - 0.6 * atr)), 2)
+    zone_high = round(min(close, max(ema20 * 1.015, close - 0.15 * atr)), 2)
+    if zone_low > zone_high:
+        zone_low, zone_high = zone_high, zone_low
+    if dist_ema20_pct <= 2.0:
+        entry_advice = f"✅ Hozir qulay (${zone_low:.2f}–${close:.2f})"
+    else:
+        entry_advice = f"⏳ Qaytishini kuting: ${zone_low:.2f}–${zone_high:.2f}"
     be_price = round(close + 1.5 * atr, 2)
     tp = round(close + 3.0 * atr, 2)
     risk_ps = max(close - sl, 0.01)
@@ -603,6 +615,8 @@ def build_candidate(
         rel_volume=round(float(last["RelVol"]) if pd.notna(last["RelVol"]) else 1.0, 2),
         stop_loss=sl,
         stop_pct=stop_pct,
+        ema20_support=round(ema20, 2),
+        entry_advice=entry_advice,
         breakeven_price=be_price,
         take_profit=tp,
         target_pct=target_pct,
@@ -673,10 +687,11 @@ def build_telegram_messages(
         sep = "━━━━━━━━━━━━━━━\n" if not single_ticker else ""
         blocks.append(
             f"{sep}{prefix}{badge} <b>{safe_ticker}</b> · <i>{safe_sec}</i>{tier_note}\n"
-            f"Narx: <b>${r.close:.2f}</b>  |  Ball: <b>{r.total_score}/100</b>{extra_single}\n"
-            f"🎯 Maqsad: <b>${r.take_profit:.2f}</b> (+{r.target_pct:.1f}%)\n"
-            f"🛡 Nolga o'tish: <b>${r.breakeven_price:.2f}</b>\n"
-            f"🛑 Stop: <b>${r.stop_loss:.2f}</b> (-{r.stop_pct:.1f}%)\n"
+            f"Hozirgi narx: <b>${r.close:.2f}</b>  |  Ball: <b>{r.total_score}/100</b>{extra_single}\n"
+            f"📍 Kirish narxi: <b>{html.escape(r.entry_advice)}</b> (Tayanch: ${r.ema20_support:.2f})\n"
+            f"🎯 Maqsad (Sotish): <b>${r.take_profit:.2f}</b> (+{r.target_pct:.1f}%)\n"
+            f"🛡 Stopni nolga surish: <b>${r.breakeven_price:.2f}</b>\n"
+            f"🛑 Stop-Loss: <b>${r.stop_loss:.2f}</b> (-{r.stop_pct:.1f}%)\n"
             f"📦 Hajm: <b>{r.shares} dona</b> (~${r.position_value:,.0f})\n"
             f"📊 P/E: {pe_s} · Daromad: {rev_s} · Bozordan kuchi: {rs_s}\n"
             f"📈 Tarix: <b>{r.bt_win_rate:.0f}%</b> (PF {r.bt_profit_factor:.2f}, {r.bt_trades} savdo) · Hisobot: {safe_earn}\n"
