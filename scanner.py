@@ -745,7 +745,6 @@ def send_telegram_report(
     csv_path: str,
     single_ticker: Optional[str] = None,
 ) -> None:
-    date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     messages = build_telegram_messages(
         top_results, total_scanned, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label, single_ticker
     )
@@ -770,17 +769,6 @@ def send_telegram_report(
             if not resp.ok:
                 print(f"Telegram sendMessage xatosi ({cid}, {resp.status_code}): {resp.text}")
             resp.raise_for_status()
-
-        if not single_ticker and os.path.exists(csv_path):
-            with open(csv_path, "rb") as f:
-                doc_resp = requests.post(
-                    f"https://api.telegram.org/bot{token}/sendDocument",
-                    data={"chat_id": cid, "caption": f"📎 To'liq jadval ({sector_label}) — {date_str}"},
-                    files={"document": (os.path.basename(csv_path), f)},
-                    timeout=30,
-                )
-                if not doc_resp.ok:
-                    print(f"Telegram sendDocument xatosi ({cid}, {doc_resp.status_code}): {doc_resp.text}")
 
 
 def select_diversified_top(
