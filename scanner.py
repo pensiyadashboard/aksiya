@@ -908,6 +908,28 @@ def send_telegram_report(
                 print(f"Telegram sendMessage xatosi ({cid}, {resp.status_code}): {resp.text}")
             resp.raise_for_status()
 
+        if not single_ticker and csv_path and os.path.isfile(csv_path):
+            send_telegram_document(token, cid, csv_path, caption=f"📎 TOP {len(top_results)} natijalar (CSV)")
+
+
+def send_telegram_document(token: str, chat_id: str, file_path: str, caption: str = "") -> bool:
+    """Faylni Telegram chatga hujjat sifatida yuboradi. Xato bo'lsa skriner to'xtamaydi."""
+    try:
+        with open(file_path, "rb") as fh:
+            resp = requests.post(
+                f"https://api.telegram.org/bot{token}/sendDocument",
+                data={"chat_id": chat_id, "caption": caption},
+                files={"document": (os.path.basename(file_path), fh, "text/csv")},
+                timeout=60,
+            )
+        if not resp.ok:
+            print(f"Telegram sendDocument xatosi ({chat_id}, {resp.status_code}): {resp.text}")
+            return False
+        return True
+    except (OSError, requests.RequestException) as exc:
+        print(f"Telegram sendDocument xatosi ({chat_id}): {exc}")
+        return False
+
 
 def select_diversified_top(
     candidates: List[CandidateResult],
