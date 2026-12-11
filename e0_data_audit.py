@@ -120,8 +120,9 @@ def render(o: Dict) -> str:
           f"| Bugungi tarkib (bot ishlatadigan, survivor) | {o['ew']['survivor']:+.2f}% | o'tmishga bugungi ro'yxat qo'llanadi |",
           f"| Point-in-time a'zolar, faqat narxi borlari | {o['ew']['pit_available']:+.2f}% | yo'qolganlar tashlab ketiladi (hali ham optimistik) |",
           f"| SPY | {o['ew']['spy']:+.2f}% | haqiqiy indeks (kapital vaznli) |", "",
-          f"Farq (survivor − PIT-mavjud): **{o['ew']['survivor'] - o['ew']['pit_available']:+.2f} pp/yil**. Bu — survivorship ta'sirining "
-          "PASTKI chegarasi: narxi umuman yo'q kompaniyalar (ko'pincha bankrot, sotib olingan yoki yomon natijali) hisobga kirmadi.", "",
+          f"Farq (survivor − PIT-mavjud): **{o['ew']['survivor'] - o['ew']['pit_available']:+.2f} pp/yil**. Bu — bugungi ro'yxatni o'tmishga qo'llash "
+          "qancha optimistik ekanining o'lchangan bahosi. Narxi umuman yo'q kompaniyalar bunga kirmagan; ular nom o'zgarishlari (masalan FB→META), "
+          "qo'shib olinishlar (ko'pincha mukofot bilan) va bankrotliklar aralashmasi, shuning uchun ularning ta'sir yo'nalishi noma'lum.", "",
           "## 3. A'zolik fayli va bugungi Wikipedia ro'yxati", "",
           f"- Fayl oxirgi snapshot: {c['last_snapshot_n']} ta; bugungi Wikipedia (skaner manbasi): {o['wiki']['n']} ta",
           f"- Faylda bor, Wikipedia'da yo'q: {', '.join(o['wiki']['only_file']) or '—'}",
@@ -138,6 +139,7 @@ LIMITATIONS = [
     "ya'ni qamrov biroz past baholanishi mumkin; aksincha, eski tiker yangi boshqa kompaniyaga berilgan bo'lsa, noto'g'ri narx olinishi mumkin.",
     "yfinance auto_adjust=True; delisting daromadi yo'q. EW CAGR xarajatsiz, faqat taqqoslash uchun.",
     "Natija narx qamrovini o'lchaydi, strategiya samaradorligini emas.",
+    "'Chiqib ketgan' = fayldagi oxirgi snapshotda yo'q tiker: nom o'zgarishi, qo'shib olinish, indeksdan chiqarilish va delisting birga sanaladi.",
 ]
 
 
@@ -228,7 +230,9 @@ def main(argv: Optional[List[str]] = None) -> Dict:
     conclusion = [
         f"Chiqib ketgan {c['departed']} kompaniyaning {c['departed_none']} tasi uchun yfinance umuman narx bermaydi; "
         f"chiqib ketganlar a'zo-kunlari qamrovi {c['member_day_coverage_departed']:.0f}%.",
-        f"Bugungi tarkib bilan hisoblangan EW natija PIT (mavjud) dan {gap:+.2f} pp/yil farq qiladi — bu survivorship'ning pastki chegarasi.",
+        f"Bugungi tarkib bilan hisoblangan EW natija PIT (mavjud) dan {gap:+.2f} pp/yil farq qiladi (narxi yo'q kompaniyalarsiz o'lchangan).",
+        "Narxi yo'q 'chiqib ketgan' tikerlarning bir qismi nom o'zgarishi (kompaniya yangi tiker ostida davom etadi) — bu tiker xaritasi bilan "
+        "bepul tuzatiladi; qo'shib olingan/delisted kompaniyalar tarixi esa yfinance'da umuman yo'q.",
         ("Bepul ma'lumot bilan PIT sinov qisman mumkin, lekin yo'qolgan kompaniyalar (eng muhim salbiy holatlar) baribir tushib qoladi; "
          "universe-darajasidagi ishonchli xulosa uchun delisted narxli manba (Norgate/EODData/Sharadar/CRSP) kerak bo'ladi."
          if c["departed_none"] > 0.1 * max(c["departed"], 1) else
