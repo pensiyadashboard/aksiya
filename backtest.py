@@ -402,6 +402,10 @@ def _simulate_bot(panel: Panel, p: Params) -> Result:
             return False
         fit, _ = engine.size_position(price, od.stop, od.res_risk, od.res_cash, cfg_fit, slip_on_entry=False)
         shares = min(od.shares, fit)
+        if m != 1.0:  # stress: haqiqiy (oshirilgan) komissiya bilan naqd zaxiradan oshmasin
+            step = 1e-4 if cfg.fractional else 1.0
+            while shares > 0 and price * shares + costs.commission(price, shares) > od.res_cash + 1e-9:
+                shares = engine.floor_shares(shares - step, cfg.fractional) if cfg.fractional else shares - 1
         if shares <= 0:
             skip("gap: narx zaxiradan oshdi")
             return False

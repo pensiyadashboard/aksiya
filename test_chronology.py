@@ -189,6 +189,17 @@ def test_exec_cost_stress_keeps_selection():
     assert fb == pytest.approx(2 * fa, rel=0.05)  # komissiya (notionalga nisbatan) 2 baravar
 
 
+@pytest.mark.parametrize("seed", [1, 4, 7])
+def test_exec_cost_stress_never_overdraws_cash(seed):
+    # 2B real run: bot_2x da exposure > 1 (naqd manfiy) chiqqan edi — bajarilishda haqiqiy xarajat zaxiradan oshmasin.
+    pm = bt.demo_price_map(n_days=600, n_stocks=12, seed=seed)
+    panel = bt.build_panel(pm)
+    p = bt.Params(commission_pct=0.001, slippage_pct=0.0005, risk_includes_costs=True, max_cost_risk=0.10,
+                  bot_parity=True, exec_cost_mult=3.0, risk_pct=0.05, max_portfolio_risk_pct=0.5, min_score=0)
+    r = bt.simulate(panel, p)
+    assert r.exposure is not None and (r.exposure <= 1 + 1e-9).all()
+
+
 def test_paper_old_entries_keep_old_exit_order():
     bars = pd.DataFrame([[112.0, 113.0, 94.0, 96.0]], columns=["Open", "High", "Low", "Close"],
                         index=[pd.Timestamp("2026-01-07")])
