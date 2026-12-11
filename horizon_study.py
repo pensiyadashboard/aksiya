@@ -107,21 +107,65 @@ def scores_mid(p: Panel, pm: Dict[str, pd.DataFrame]) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- sinov
-def run_horizon(p: Panel, sc: pd.DataFrame, h: int, members: Optional[pd.DataFrame], rng) -> pd.DataFrame:
+EXIT_POLICIES = ("last_close", "worst", "legacy")
+
+
+def exit_prices(p: Panel, e: int, x: int, tickers, policy: str = "last_close") -> Tuple[pd.Series, pd.Series]:
+    """Chiqish narxi KELAJAKNI BILMASDAN tanlangan aksiyalar uchun.
+
+    Qaror kuni d da aksiya x = d+h kuni savdoda bo'lishi-bo'lmasligi noma'lum. Shuning uchun tanlov chiqish narxiga
+    bog'liq bo'lmasligi kerak. x kuni yopilish yo'q bo'lsa (savdo to'xtagan, qo'shib olingan, delist):
+      last_close : e..x oralig'idagi oxirgi mavjud yopilish (pozitsiya o'sha narxda yopilgan deb olinadi);
+      worst      : chiqish narxi 0, ya'ni -100% (eng yomon chegaraviy baho, sezgirlik sinovi uchun).
+    Qaytaradi: (chiqish narxlari, chiqish narxi x kuni bo'lmaganlar belgisi).
+    """
+    cx = p.C.iloc[x].reindex(tickers)
+    missing = ~(cx > 0)
+    if missing.any():
+        if policy == "worst":
+            cx = cx.where(~missing, 0.0)
+        else:
+            win = p.C.iloc[e:x + 1].reindex(columns=tickers)
+            last = win.where(win > 0).ffill().iloc[-1]
+            cx = cx.where(~missing, last)
+    return cx, missing
+
+
+def run_horizon(p: Panel, sc: pd.DataFrame, h: int, members: Optional[pd.DataFrame], rng,
+                exit_policy: str = "last_close", phase: int = 0) -> pd.DataFrame:
+    """TOP 5 ni har h sessiyada tanlaydi.
+
+    exit_policy="legacy" — 2026-12-11 dagi eski xatti-harakat: nomzodlar d+h kuni yopilish narxi BORLAR bilan
+    cheklanardi. Bu kelajakka qarash (look-ahead): d kuni aksiya h kundan keyin savdoda bo'lishi noma'lum.
+    Faqat eski natijalarni qayta hosil qilish va taqqoslash uchun qoldirildi.
+    Boshqa siyosatlarda tanlov faqat d kunidagi ball va d+1 ochilish narxi bor-yo'qligiga bog'liq.
+    phase — birinchi qaror kuni WARMUP+phase (natijaning boshlang'ich kunga sezgirligini tekshirish uchun).
+    """
+    if exit_policy not in EXIT_POLICIES:
+        raise ValueError(exit_policy)
     n = len(p.dates)
     rows = []
-    d = WARMUP
+    d = WARMUP + int(phase)
     while d + h < n:
         s = sc.iloc[d]
         if members is not None:
             s = s.where(members.iloc[d])
         s = s.dropna()
         e, x = d + 1, d + h
-        o, c = p.O.iloc[e], p.C.iloc[x]
-        valid = s.index[(o[s.index] > 0) & (c[s.index] > 0)]
+        o = p.O.iloc[e]
+        if exit_policy == "legacy":
+            c = p.C.iloc[x]
+            valid = s.index[(o[s.index] > 0) & (c[s.index] > 0)]
+            n_missing = 0
+        else:
+            valid = s.index[o[s.index] > 0]
         s = s[valid]
         if len(s) >= TOP:
+            if exit_policy != "legacy":
+                c, miss = exit_prices(p, e, x, s.index, exit_policy)
             pick = s.sort_values(ascending=False, kind="stable").index[:TOP]
+            if exit_policy != "legacy":
+                n_missing = int(miss[pick].sum())
             rets = (c[pick] * (1 - COST)) / (o[pick] * (1 + COST)) - 1
             pool = (c[s.index] * (1 - COST)) / (o[s.index] * (1 + COST)) - 1
             rand = np.array([pool.values[rng.choice(len(pool), TOP, replace=False)].mean() for _ in range(RANDOM_DRAWS)])
@@ -129,7 +173,8 @@ def run_horizon(p: Panel, sc: pd.DataFrame, h: int, members: Optional[pd.DataFra
             rows.append({"decision": p.dates[d], "exit": p.dates[x], "ret": float(rets.mean()), "spy": float(spy),
                          "pool_n": int(len(s)), "rand_med": float(np.median(rand)),
                          "rand_pct": float((rand < rets.mean()).mean() * 100),
-                         "hit_stock": float((rets > spy).mean()), "picks": ",".join(pick)})
+                         "hit_stock": float((rets > spy).mean()), "picks": ",".join(pick),
+                         "n_missing_exit": int(n_missing)})
         d += h
     return pd.DataFrame(rows)
 

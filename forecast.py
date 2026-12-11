@@ -135,11 +135,22 @@ def evaluate(journal: Dict, p: "hs.Panel") -> int:
             continue
         e, x = i + 1, i + f["h"]
         rets = {}
+        late_exit = []
         for it in f["picks"]:
             t = it["t"]
-            o, c = p.O[t].iloc[e], p.C[t].iloc[x]
-            if not (o > 0 and c > 0):
+            if t not in p.O.columns:
                 continue
+            o, c = p.O[t].iloc[e], p.C[t].iloc[x]
+            if not (o > 0):
+                continue  # kirish narxi yo'q: savdo bo'lmagan
+            if not (c > 0):
+                # x kuni yopilish yo'q (savdo to'xtagan/qo'shib olingan): aksiyani jimgina tashlab ketish
+                # natijani yaxshilab ko'rsatadi (survivorship). Oxirgi mavjud yopilish ishlatiladi va belgilanadi.
+                cx, _ = hs.exit_prices(p, e, x, [t])
+                c = cx.iloc[0]
+                if not (c > 0):
+                    continue
+                late_exit.append(t)
             rets[t] = float((c * (1 - COST)) / (o * (1 + COST)) - 1)
         spy = float(p.spy_c.iloc[x] / p.spy_o.iloc[e] - 1)
         if len(rets) < len(f["picks"]) - 1:  # 2 va undan ko'p tiker uchun narx yo'q: baholanmaydi (jim o'tkazilmaydi)
@@ -149,7 +160,8 @@ def evaluate(journal: Dict, p: "hs.Panel") -> int:
             r = float(np.mean(list(rets.values())))
             f["status"] = "done"
             f["result"] = {"exit_date": p.dates[x].strftime("%Y-%m-%d"), "ret": round(r, 5), "spy": round(spy, 5),
-                           "excess": round(r - spy, 5), "per_ticker": {k: round(v, 5) for k, v in rets.items()}}
+                           "excess": round(r - spy, 5), "per_ticker": {k: round(v, 5) for k, v in rets.items()},
+                           "exit_last_available": late_exit}
         n_done += 1
     return n_done
 
