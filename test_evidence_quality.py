@@ -14,7 +14,7 @@ def candidate(**changes):
 
 def test_data_complete_is_not_a_trade_recommendation():
     x = eq.assess_evidence(candidate(), asof=ASOF)
-    assert x.tier == "DATA_COMPLETE" and x.qualified
+    assert x.tier == "DATA_COMPLETE" and x.data_complete
     assert not hasattr(x, "shares") and not hasattr(x, "buy")
 
 def test_missing_and_stale_prices_fail_closed():
@@ -55,7 +55,7 @@ def test_broken_market_or_universe_is_insufficient():
 def test_unknown_fields_fail_closed():
     x = eq.assess_evidence(SimpleNamespace(total_score=100), asof=ASOF)
     assert x.tier == "INSUFFICIENT"
-    assert not x.qualified and len(x.reasons) >= 3
+    assert not x.data_complete and len(x.reasons) >= 3
 
 def test_failed_news_does_not_get_promoted_if_score_high():
     x = eq.assess_evidence(candidate(news_status="error", total_score=100), asof=ASOF)
@@ -69,5 +69,14 @@ def test_boolean_price_and_pf_are_not_numbers():
 
 def test_research_evidence_defaults_and_bad_market():
     x = eq.assess_evidence(candidate(), asof=ASOF)
-    assert x.qualified and x.tier == "DATA_COMPLETE"
+    assert x.data_complete and x.tier == "DATA_COMPLETE"
     assert eq.assess_evidence(candidate(), asof=ASOF, universe_complete=False).tier == "INSUFFICIENT"
+
+def test_non_v5_data_does_not_qualify_even_if_fields_present():
+    result = eq.assess_evidence(candidate(), asof=ASOF, scoring_mode="v2")
+    assert result.tier == "INSUFFICIENT"
+    assert any("faqat v5" in r for r in result.reasons)
+
+
+def test_missing_news_status_is_insufficient_not_research_only():
+    assert eq.assess_evidence(candidate(news_status=None), asof=ASOF).tier == "INSUFFICIENT"
