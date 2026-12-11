@@ -75,3 +75,21 @@ def test_bad_entry_policy():
     pm, p, sc = _setup()
     with pytest.raises(ValueError):
         hs.run_horizon(p, sc, 15, None, np.random.default_rng(0), entry_policy="nope")
+
+
+def test_forecast_journal_counts_unfilled_pick_as_cash():
+    import forecast as fc
+    pm = hs.demo_map(n_days=700, n=30, seed=5)
+    p = hs.Panel(pm)
+    cut = len(p.dates) - 30
+    early = {t: df.iloc[:cut] for t, df in pm.items()}
+    j = fc.empty_journal()
+    fc.add_forecasts(j, fc.make_forecasts(hs.Panel(early), early))
+    f = [x for x in j["forecasts"] if x["method"] == "momentum"][0]
+    t = f["picks"][0]["t"]
+    p2 = hs.Panel(_halt_day(pm, t, cut))  # kirish kuni (signal kunidan keyingi) savdo yo'q
+    fc.evaluate(j, p2)
+    assert f["status"] == "done"
+    assert f["result"]["per_ticker"][t] == 0.0
+    assert f["result"]["not_filled"] == [t]
+    assert len(f["result"]["per_ticker"]) == len(f["picks"])

@@ -136,13 +136,18 @@ def evaluate(journal: Dict, p: "hs.Panel") -> int:
         e, x = i + 1, i + f["h"]
         rets = {}
         late_exit = []
+        unfilled = []
         for it in f["picks"]:
             t = it["t"]
             if t not in p.O.columns:
-                continue
+                continue  # ma'lumot umuman yo'q: ma'lumot muammosi (quyidagi 'invalid' qoidasi)
             o, c = p.O[t].iloc[e], p.C[t].iloc[x]
             if not (o > 0):
-                continue  # kirish narxi yo'q: savdo bo'lmagan
+                # kirish kuni savdo bo'lmagan: order bajarilmagan, ulush naqd (0%). Tashlab yuborish o'rtachani
+                # qolgan aksiyalar bilan almashtirib yuboradi; backtest (horizon_study, entry_policy="cash") bilan bir xil.
+                rets[t] = 0.0
+                unfilled.append(t)
+                continue
             if not (c > 0):
                 # x kuni yopilish yo'q (savdo to'xtagan/qo'shib olingan): aksiyani jimgina tashlab ketish
                 # natijani yaxshilab ko'rsatadi (survivorship). Oxirgi mavjud yopilish ishlatiladi va belgilanadi.
@@ -161,7 +166,7 @@ def evaluate(journal: Dict, p: "hs.Panel") -> int:
             f["status"] = "done"
             f["result"] = {"exit_date": p.dates[x].strftime("%Y-%m-%d"), "ret": round(r, 5), "spy": round(spy, 5),
                            "excess": round(r - spy, 5), "per_ticker": {k: round(v, 5) for k, v in rets.items()},
-                           "exit_last_available": late_exit}
+                           "exit_last_available": late_exit, "not_filled": unfilled}
         n_done += 1
     return n_done
 
