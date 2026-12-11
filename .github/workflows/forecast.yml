@@ -1,0 +1,80 @@
+name: Prognoz jurnali (10-15 kun, PAPER)
+
+# Savdo tavsiyasi emas. Faqat qo'lda ishga tushadi; LIVE yo'q; webhookka tegmaydi.
+on:
+  workflow_dispatch:
+    inputs:
+      init:
+        description: "Jurnalni birinchi marta yaratish"
+        type: boolean
+        default: false
+      telegram:
+        description: "Telegram'ga hisobot yuborish (faqat chiqish yo'nalishi)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: forecast-journal
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - name: Jurnalni tiklash (kesh, so'ng artifact)
+        uses: actions/cache/restore@v5
+        with:
+          path: forecast_state/journal.enc
+          key: forecast-journal-${{ github.run_id }}
+          restore-keys: forecast-journal-
+      - name: Artifact zaxirasi (kesh yo'q bo'lsa)
+        if: github.event.inputs.init != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ ! -s forecast_state/journal.enc ]; then
+            id=$(gh api "repos/$REPO/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired | not) | select(.name | startswith("forecast-journal-backup-"))] | sort_by(.name) | last | .id // empty')
+            if [ -n "$id" ]; then
+              mkdir -p forecast_state
+              gh api "repos/$REPO/actions/artifacts/$id/zip" > /tmp/b.zip
+              unzip -o /tmp/b.zip -d forecast_state
+            fi
+          fi
+      - name: Prognoz
+        env:
+          STATE_KEY: ${{ secrets.STATE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          INIT: ${{ github.event.inputs.init }}
+          TG: ${{ github.event.inputs.telegram }}
+        run: |
+          args=""
+          [ "$INIT" = "true" ] && args="$args --init"
+          [ "$TG" != "true" ] && args="$args --no-telegram"
+          python -u forecast.py $args
+      - id: seq
+        if: always() && hashFiles('forecast_state/journal.enc.seq') != ''
+        run: echo "padded=$(printf '%06d' $(cat forecast_state/journal.enc.seq))" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        if: steps.seq.outputs.padded != ''
+        with:
+          name: forecast-journal-backup-${{ steps.seq.outputs.padded }}
+          path: forecast_state/journal.enc
+          retention-days: 90
+      - uses: actions/cache/save@v5
+        if: steps.seq.outputs.padded != ''
+        with:
+          path: forecast_state/journal.enc
+          key: forecast-journal-${{ github.run_id }}
