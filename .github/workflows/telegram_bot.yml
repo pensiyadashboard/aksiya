@@ -1,0 +1,66 @@
+name: Telegram Bot (tugmalar va portfel)
+
+# GitHub Actions doimiy server emas, shuning uchun bot har 10 daqiqada
+# bir marta ishga tushib, Telegram'dagi yangi tugma bosishlar va buyruqlarni
+# qayta ishlaydi. (GitHub jadvali ba'zan bir necha daqiqaga kechikadi.)
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+# Ikki nusxa bir vaqtda ishlab, bitta tugmani ikki marta qayta ishlamasligi uchun
+concurrency:
+  group: telegram-bot
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write   # eski kesh nusxalarini tozalash uchun
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Loyihani yuklab olish
+        uses: actions/checkout@v4
+
+      - name: Python 3.12 ni sozlash
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Kutubxonani o'rnatish
+        run: pip install --quiet "requests>=2.31.0"
+
+      - name: Portfel holatini tiklash
+        uses: actions/cache/restore@v4
+        with:
+          path: bot_state
+          key: bot-state-${{ github.run_id }}
+          restore-keys: bot-state-
+
+      - name: Tugmalar va buyruqlarni qayta ishlash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -u bot.py
+
+      - name: Portfel holatini saqlash
+        if: always() && hashFiles('bot_state/state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: bot_state
+          key: bot-state-${{ github.run_id }}
+
+      - name: Eski holat nusxalarini tozalash
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api "repos/${{ github.repository }}/actions/caches?key=bot-state-&sort=created_at&direction=desc&per_page=100" \
+            --jq '.actions_caches[5:][].id')
+          for id in $ids; do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/caches/$id" >/dev/null || true
+          done

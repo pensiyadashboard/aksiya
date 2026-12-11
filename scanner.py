@@ -830,7 +830,7 @@ def build_telegram_messages(
 
     footer = (
         "\n\n━━━━━━━━━━━━━━━\n<i>💡 Qoida: Narx 🛡 Stopni nolga surish darajasiga yetganda Stop-Loss ni "
-        "kirish narxingizga ko'taring. Savdo ochsangiz, pastdagi «📥 Olindi» tugmasini bosing.</i>"
+        "kirish narxingizga ko'taring. Savdo ochsangiz, pastdagi «📥 Olindi» tugmasini bosing (bot ~10 daqiqa ichida javob beradi, /portfel — ochiq savdolar).</i>"
     )
 
     messages: List[str] = []

@@ -34,3 +34,20 @@ Ushbu loyiha GitHub Actions serverlarida **mutlaqo bepul** ishlaydi:
 1. Repository'ning yuqori menyusidan **Actions** bo'limiga o'ting.
 2. Chap tarafdan **10-15 Kunlik Swing Skriner (Telegram)** ni tanlang.
 3. **Run workflow** tugmasini bosing (xohlasangiz kapital va risk foizini o'zgartiring) -> 2–3 daqiqada Telegram'ingizga TOP 10 hisobot va CSV fayl keladi!
+
+---
+
+## «📥 Olindi» tugmalari va portfel boti
+
+Hisobot ostidagi «📥 TICKER olindi» tugmalarini `.github/workflows/telegram_bot.yml` qayta ishlaydi.
+GitHub Actions doimiy server emas, shuning uchun bot **har 10 daqiqada** bir marta ishga tushadi:
+tugmani bosganingizdan keyin javob odatda 10–15 daqiqa ichida keladi (GitHub jadvali ba'zan kechikadi).
+
+- Tugma bosilsa: savdo portfelga yoziladi, tugma «✅ TICKER olindi» ga o'zgaradi va tasdiq xabari keladi.
+- Ochiq savdolar narxi har safar tekshiriladi: 🛡 Stopni nolga surish, 🎯 Maqsad yoki 🛑 Stop-Loss darajasiga yetsa, bir martalik xabar keladi.
+- Buyruqlar: `/portfel`, `/sotildi NVDA`, `/narx NVDA 182.40` (haqiqiy kirish narxingiz), `/yordam`.
+- Faqat `TELEGRAM_CHAT_ID` dagi chat(lar)dan kelgan bosishlar qabul qilinadi.
+- Portfel holati GitHub Actions keshida saqlanadi (repo'ga commit qilinmaydi, shuning uchun ochiq repo'da ham ko'rinmaydi).
+  Bot workflow'i 7 kundan ortiq o'chirib qo'yilsa, kesh o'chib ketishi va portfel tozalanishi mumkin.
+- Qo'shimcha secret kerak emas: mavjud `TELEGRAM_BOT_TOKEN` va `TELEGRAM_CHAT_ID` ishlatiladi.
+- Diqqat: shu bot tokeni boshqa joyda webhook yoki boshqa bot dasturi bilan ishlatilmasligi kerak.
