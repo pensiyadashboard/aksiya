@@ -1502,7 +1502,7 @@ def diagnose_scan(expected_count: int, stock_count: int, sec_key: str, status: O
     if st.get("sector") == "no_source":
         return [f"⛔ Aksiyalar ro'yxati yuklanmadi ({', '.join(failed) or 'manba'} xatosi); soha filtri bilan zaxira ro'yxat ishlatilmaydi."]
     if st.get("sector") == "empty":
-        return [f"⚠️ Ro'yxat yuklandi, lekin «{html.escape(sec_key)}» sohasida aksiya topilmadi."]
+        return [f"⛔ Ro'yxat yuklandi, lekin «{html.escape(sec_key)}» sohasida birorta aksiya topilmadi (soha xaritasi yoki manba formati xatosi). Bu «mos signal yo'q» degani emas."]
     if failed:
         lines.append(f"⚠️ Ro'yxat manbasi xatosi: {', '.join(failed)}" + (" — zaxira ro'yxat (80 ta) ishlatildi." if st.get("fallback") else "."))
     if expected_count and stock_count == 0:
@@ -1604,9 +1604,10 @@ def run_pipeline(
     check_ticker: Optional[str] = None,
     top_n: int = 10,
 ) -> List[CandidateResult]:
-    global LAST_DELIVERY, STATE_FAILURE
+    global LAST_DELIVERY, STATE_FAILURE, UNIVERSE_STATUS
     LAST_DELIVERY = None
     STATE_FAILURE = None
+    UNIVERSE_STATUS = {"sources": {}, "fallback": False, "sector": "all", "universe": universe}
     single = check_ticker.strip().upper().replace(".", "-") if check_ticker else None
     sec_key = sector_filter.strip().lower() or "all"
     sector_label = SECTOR_LABELS_UZ.get(sec_key, "Barcha sohalar")
@@ -1686,6 +1687,11 @@ def run_pipeline(
         shortlist_count = 1
     else:
         stock_count = sum(1 for t in price_map if t not in ("SPY", "QQQ"))
+        # Skan diagnostikasi ALLOKATSIYA va JURNALDAN OLDIN: buzilgan skan "bo'sh natija" deb yozilmaydi.
+        diag = [] if demo else diagnose_scan(expected_count, stock_count, sec_key)
+        scan_errors = [d for d in diag if d.startswith("⛔")]
+        if scan_errors:
+            print("XATO: skan bajarilmadi: " + html_to_plain(scan_errors[0]))
         tech_candidates: List[Tuple[str, pd.DataFrame, int, float, float, pd.Series]] = []
         for t, df in price_map.items():
             if t in ("SPY", "QQQ"):
@@ -1733,7 +1739,7 @@ def run_pipeline(
         top_results = select_diversified_top(
             evaluated, top_n=top_n, max_per_sector=2, sector_filter=sec_key, bear_market=bear_market
         )
-        if ctx.journal is not None and not demo:
+        if ctx.journal is not None and not demo and not scan_errors:
             n_upd = pj.update_outcomes(ctx.journal, price_map)
             print(f"Paper jurnal: {n_upd} ta virtual savdo yangilandi")
             # Natijalar yangilangandan KEYIN mavjud virtual portfel qayta hisoblanadi.
@@ -1742,7 +1748,11 @@ def run_pipeline(
             top_results, capital, size_mult, existing=ctx.exposure, reserve=pj.order_reserve
         )
         extra_lines = []
-        if ctx.journal is not None and not demo:
+        if scan_errors:
+            block_new_orders(top_results, "skan bajarilmadi")
+            total_value, total_risk = 0.0, 0.0
+            extra_lines.append("⛔ <b>XATO: skan bajarilmadi.</b> Yangi signal berilmadi, paper jurnalga yozilmadi.")
+        if ctx.journal is not None and not demo and not scan_errors:
             spy_df = price_map.get("SPY")
             signal_date = str(spy_df.index[-1].date()) if spy_df is not None and len(spy_df) else datetime.now(timezone.utc).strftime("%Y-%m-%d")
             counts = pj.record_scan(ctx.journal, signal_date, ctx.mode, market_code, top_results, evaluated, SCORING_MODE)
@@ -1777,10 +1787,7 @@ def run_pipeline(
                 f"⚠️ Konsentratsiya: {len(top_results)} ta signal bitta sohada ({html.escape(sector_label)}). "
                 "Ular birga tushishi mumkin; umumiy risk limiti o'zgarmaydi."
             )
-        if not demo:
-            diag = diagnose_scan(expected_count, stock_count, sec_key)
-            extra_lines += diag
-            scan_errors = [d for d in diag if d.startswith("⛔")]
+        extra_lines += diag
         missing_fund = sum(1 for c in evaluated if not c.fund_ok)
         if evaluated and missing_fund > len(evaluated) * 0.3:
             extra_lines.append(
@@ -1805,6 +1812,8 @@ def run_pipeline(
         market_line += "\n" + "\n".join(ctx.warnings)
     # Yagona fail-closed darvozasi: har qanday yo'lda (umumiy skan, CHECK_TICKER) holat xatosi
     # bo'lsa yangi signal/buyurtma 0 dona bo'ladi va xato aytiladi. Ball hisobiga tegmaydi.
+    if scan_errors:
+        block_new_orders(top_results, "skan bajarilmadi")
     if ctx.fatal and not demo:
         block_new_orders(top_results, ctx.fatal)
         if single:

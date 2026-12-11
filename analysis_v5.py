@@ -105,24 +105,40 @@ NEWS_GOOD = r"\b(raises guidance|upgrade|beats estimates|new contract)\b"
 
 
 def classify_news(items, now=None):
-    """yfinance news ro'yxatidan (ball, izoh, holat). Holat: ok | empty.
+    """yfinance news ro'yxatidan (ball, izoh, holat, sarlavhalar). Holat: ok | empty | error.
 
+    Ro'yxat tartibiga ishonilmaydi: barcha elementlar (maks. 100) sanasi bo'yicha saralanadi va
+    7 kunlik eng yangi 10 ta sarlavha olinadi. Formati buzilgan element bo'lsa — error (fail-closed).
     Muvaffaqiyatli, lekin 7 kunda sanali sarlavhasi yo'q feed = "empty" (neytral 50), xavfsizlik isboti emas.
     """
     now = now or datetime.now(timezone.utc)
-    titles = []
-    for item in (items or [])[:10]:
-        x = item.get("content") or item if isinstance(item, dict) else {}
+    if items is None:
+        items = []
+    if not isinstance(items, list):
+        return 50.0, f"yangilik formati noto'g'ri ({type(items).__name__})", "error", []
+    dated = []
+    for item in items[:100]:
+        if not isinstance(item, dict):
+            return 50.0, "yangilik elementi formati noto'g'ri", "error", []
+        content = item.get("content")
+        if content is not None and not isinstance(content, dict):
+            return 50.0, "yangilik elementi formati noto'g'ri", "error", []
+        x = content or item
         stamp = x.get("pubDate") or x.get("providerPublishTime")
+        title = x.get("title")
+        if title is not None and not isinstance(title, str):
+            return 50.0, "yangilik sarlavhasi formati noto'g'ri", "error", []
         try:
-            dt = datetime.fromtimestamp(stamp, timezone.utc) if isinstance(stamp, (int, float)) else datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+            dt = datetime.fromtimestamp(stamp, timezone.utc) if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) else datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
-        except (ValueError, TypeError, OverflowError):
-            continue
+        except (ValueError, TypeError, OverflowError, OSError):
+            continue  # sanasiz element hisobga olinmaydi
         age = (now - dt).total_seconds() / 86400
-        if 0 <= age <= 7 and x.get("title"):
-            titles.append(str(x["title"]))
+        if 0 <= age <= 7 and title and title.strip():
+            dated.append((dt, title.strip()))
+    dated.sort(key=lambda p: p[0], reverse=True)
+    titles = [t for _, t in dated[:10]]
     if not titles:
         return 50.0, "7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)", "empty", titles
     text = " ".join(titles).lower()
@@ -146,6 +162,11 @@ def news_context(ticker, fetch=None):
             raise TypeError(f"kutilmagan format: {type(items).__name__}")
     except Exception as e:  # noqa: BLE001 - tarmoq/format xatosi: noma'lum
         return 50.0, f"yangilik olinmadi ({type(e).__name__})", "error"
-    score, note, status, titles = classify_news(items or [])
+    try:
+        score, note, status, titles = classify_news(items or [])
+    except Exception as e:  # noqa: BLE001 - kutilmagan format: noma'lum, yiqilmaydi
+        return 50.0, f"yangilik formati noto'g'ri ({type(e).__name__})", "error"
+    if status == "error":
+        return score, note, status
     NEWS_CACHE[ticker] = titles
     return score, note, status

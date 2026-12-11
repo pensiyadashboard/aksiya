@@ -276,9 +276,9 @@ def test_zero_prices_is_error_and_partial_is_warning():
     assert scanner.diagnose_scan(500, 495, "all", st) == []
 
 
-def test_empty_sector_is_warning():
-    lines = scanner.diagnose_scan(0, 0, "tech", {"sources": {}, "sector": "empty"})
-    assert lines[0].startswith("⚠️")
+def test_empty_sector_is_explicit_error():
+    lines = scanner.diagnose_scan(0, 0, "it", {"sources": {"S&P 500": "ok (500)"}, "sector": "empty"})
+    assert lines[0].startswith("⛔") and "degani emas" in lines[0]
 
 
 # ----------------------------------------------------------------- #26 narx ogohlantirishlari
@@ -421,3 +421,178 @@ def test_callback_answer_mentions_delay():
     bot.handle_callback(TG(), {"offset": 0, "positions": {}, "closed": []},
                         {"id": "q", "data": "noop", "message": {"chat": {"id": 1}}, "from": {"id": 1}}, {"1"})
     assert "kechikishi mumkin" in seen["answerCallbackQuery"]["text"]
+
+
+# ================================================================= ChatGPT 1b review tuzatishlari
+# --- Blocker 1: yopilmagan sham signal bermaydi
+def test_open_bar_crossing_levels_gives_no_alert_and_no_cursor():
+    st = _state()
+    bars = {"AAA": [_bar(1, 99, 101), _bar(2, 90, 120)]}  # 2-sham stop va maqsadni kesadi, lekin ochiq
+    now = T0 + 600 + 120
+    pend = bot.check_alerts(st, bars, now=now)
+    assert pend[0]["alerts"] == [] and pend[0]["cursor"] == T0 + 300
+    bot.deliver_alerts(_TG(), st, pend)
+    assert st["positions"]["AAA"]["alerts"] == []
+
+
+def test_same_bar_alerts_once_it_closes():
+    st = _state()
+    open_bars = {"AAA": [_bar(1, 99, 101), _bar(2, 99, 107)]}
+    bot.deliver_alerts(_TG(), st, bot.check_alerts(st, open_bars, now=T0 + 700))
+    assert st["positions"]["AAA"]["alerts"] == []
+    closed = {"AAA": [_bar(2, 99, 107)]}  # keyingi ishga tushish: sham yopildi
+    tg = _TG()
+    bot.deliver_alerts(tg, st, bot.check_alerts(st, closed, now=T0 + 900))
+    assert st["positions"]["AAA"]["alerts"] == ["breakeven"] and st["positions"]["AAA"]["last_bar_ts"] == T0 + 600
+    assert len(tg.sent) == 1
+
+
+def test_next_closed_bar_triggers_after_open_bar_ignored():
+    st = _state()
+    bot.deliver_alerts(_TG(), st, bot.check_alerts(st, {"AAA": [_bar(1, 94, 101)]}, now=T0 + 400))
+    assert st["positions"]["AAA"]["alerts"] == []
+    bot.deliver_alerts(_TG(), st, bot.check_alerts(st, {"AAA": [_bar(1, 94, 101)]}, now=T0 + 700))
+    assert st["positions"]["AAA"]["alerts"] == ["stop"]
+
+
+# --- stop kursori semantikasi
+def test_after_stop_delivered_cursor_advances_without_new_alerts():
+    st = _state()
+    bot.deliver_alerts(_TG(), st, bot.check_alerts(st, {"AAA": [_bar(1, 94, 100)]}, now=T0 + 3600))
+    pos = st["positions"]["AAA"]
+    assert pos["alerts"] == ["stop"] and pos["last_bar_ts"] == T0 + 300
+    later = {"AAA": [_bar(2, 90, 120), _bar(3, 90, 120)]}
+    tg = _TG()
+    bot.deliver_alerts(tg, st, bot.check_alerts(st, later, now=T0 + 3600))
+    assert tg.sent == [] and pos["last_bar_ts"] == T0 + 900 and pos["alerts"] == ["stop"]
+
+
+def test_stop_retry_after_failed_delivery_resends_once():
+    st = _state()
+    bars = {"AAA": [_bar(1, 99, 101), _bar(2, 94, 100), _bar(3, 99, 101)]}
+    bot.deliver_alerts(_TG(ok=False), st, bot.check_alerts(st, bars, now=T0 + 3600))
+    assert "last_bar_ts" not in st["positions"]["AAA"]
+    tg = _TG()
+    bot.deliver_alerts(tg, st, bot.check_alerts(st, bars, now=T0 + 3600))
+    assert len(tg.sent) == 1 and st["positions"]["AAA"]["last_bar_ts"] == T0 + 600
+    tg3 = _TG()
+    bot.deliver_alerts(tg3, st, bot.check_alerts(st, bars, now=T0 + 3600))
+    assert tg3.sent == [] and st["positions"]["AAA"]["last_bar_ts"] == T0 + 900
+
+
+def test_partial_delivery_breakeven_ok_target_failed():
+    st = _state()
+    bars = {"AAA": [_bar(1, 99, 106), _bar(2, 104, 111)]}
+    bot.deliver_alerts(_TG(ok=[True, False]), st, bot.check_alerts(st, bars, now=T0 + 3600))
+    pos = st["positions"]["AAA"]
+    assert pos["alerts"] == ["breakeven"] and "last_bar_ts" not in pos
+    tg = _TG()
+    bot.deliver_alerts(tg, st, bot.check_alerts(st, bars, now=T0 + 3600))
+    assert len(tg.sent) == 1 and "Maqsad" in tg.sent[0] and pos["last_bar_ts"] == T0 + 600
+
+
+# --- Blocker 3: buzilgan yangilik elementlari fail-closed
+@pytest.mark.parametrize("items", [
+    [{"content": "matn"}],
+    [{"content": ["x"]}],
+    ["oddiy matn"],
+    [None],
+    [{"content": {"title": 123, "pubDate": NOW.isoformat()}}],
+])
+def test_malformed_news_items_are_error(items):
+    assert analysis_v5.classify_news(items, now=NOW)[2] == "error"
+
+
+def test_malformed_news_via_context_is_error_and_not_cached():
+    analysis_v5.NEWS_CACHE.pop("MAL", None)
+    score, _n, status = analysis_v5.news_context("MAL", fetch=lambda t: [{"content": "matn"}])
+    assert status == "error" and score == 50.0 and "MAL" not in analysis_v5.NEWS_CACHE
+
+
+def test_stale_first_fresh_later_is_found():
+    items = [_news(f"eski {i}", hours_ago=24 * 30) for i in range(15)] + [_news("SEC investigation launched", hours_ago=2)]
+    score, _n, status, titles = analysis_v5.classify_news(items, now=NOW)
+    assert status == "ok" and titles == ["SEC investigation launched"] and score < 40
+
+
+def test_news_sorted_newest_first_and_capped():
+    items = [_news(f"t{i}", hours_ago=i + 1) for i in range(12)][::-1]
+    titles = analysis_v5.classify_news(items, now=NOW)[3]
+    assert titles[0] == "t0" and len(titles) == 10
+
+
+# --- Blocker 2 va 4: to'liq pipeline — buzilgan skan jurnalga yozilmaydi, signal bloklanadi
+import test_fail_closed_paths as fcp  # noqa: E402
+
+
+def _real_universe(monkeypatch, wiki):
+    monkeypatch.setattr(scanner, "load_universe", _ORIG_LOAD_UNIVERSE)
+    monkeypatch.setattr(scanner, "_extract_wiki_tickers", wiki)
+
+
+_ORIG_LOAD_UNIVERSE = scanner.load_universe
+
+
+def _journal_calls(monkeypatch):
+    calls = []
+    monkeypatch.setattr(scanner.pj, "record_scan", lambda *a, **k: calls.append("record") or {})
+    monkeypatch.setattr(scanner.pj, "update_outcomes", lambda *a, **k: calls.append("update") or 0)
+    monkeypatch.setattr(scanner, "persist_journal", lambda ctx: calls.append("persist") or True)
+    return calls
+
+
+def _assert_failed_scan(sent, calls, jpath):
+    assert scanner.STATE_FAILURE and scanner.STATE_FAILURE.startswith("skan bajarilmadi")
+    assert calls == [] and not jpath.exists()
+    assert sent and "⛔" in sent[0][0] and all(fcp._no_buy(m) for _t, m in sent)
+
+
+def test_pipeline_invalid_sector_not_journaled(monkeypatch, tmp_path):
+    jpath, sent = fcp._setup(monkeypatch, tmp_path)
+    _real_universe(monkeypatch, lambda *a: (_ for _ in ()).throw(AssertionError("tarmoq")))
+    calls = _journal_calls(monkeypatch)
+    res = scanner.run_pipeline(10_000, 0.015, "all", "nonsense", demo=False)
+    assert res == []
+    _assert_failed_scan(sent, calls, jpath)
+    assert "skan bajarilmadi" in sent[0][0] and "noto'g'ri" in sent[0][0]
+
+
+def test_pipeline_empty_sector_from_ok_source_is_error(monkeypatch, tmp_path):
+    jpath, sent = fcp._setup(monkeypatch, tmp_path)
+    _real_universe(monkeypatch, lambda url, n: {"XOM": "Energy", "CVX": "Energy"})
+    calls = _journal_calls(monkeypatch)
+    assert scanner.run_pipeline(10_000, 0.015, "all", "it", demo=False) == []
+    _assert_failed_scan(sent, calls, jpath)
+    assert "degani emas" in sent[0][0]
+
+
+def test_pipeline_sources_failed_with_sector(monkeypatch, tmp_path):
+    jpath, sent = fcp._setup(monkeypatch, tmp_path)
+    _real_universe(monkeypatch, lambda *a: (_ for _ in ()).throw(requests.ConnectionError("x")))
+    calls = _journal_calls(monkeypatch)
+    scanner.run_pipeline(10_000, 0.015, "all", "energy", demo=False)
+    _assert_failed_scan(sent, calls, jpath)
+
+
+def test_pipeline_zero_prices_not_journaled(monkeypatch, tmp_path):
+    jpath, sent = fcp._setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(scanner, "download_prices_batched", lambda tickers, **kw: {})
+    calls = _journal_calls(monkeypatch)
+    assert scanner.run_pipeline(10_000, 0.015, "all", "all", demo=False) == []
+    _assert_failed_scan(sent, calls, jpath)
+
+
+def test_pipeline_fatal_diag_blocks_existing_signals(monkeypatch, tmp_path):
+    jpath, sent = fcp._setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(scanner, "diagnose_scan", lambda *a, **k: ["⛔ sun'iy xato"])
+    calls = _journal_calls(monkeypatch)
+    res = scanner.run_pipeline(10_000, 0.015, "all", "all", demo=False)
+    assert res and all(r.shares == 0 and r.position_value == 0 for r in res)
+    _assert_failed_scan(sent, calls, jpath)
+    assert "XATO: skan bajarilmadi" in sent[0][0]
+
+
+def test_pipeline_control_ok_scan_still_journals(monkeypatch, tmp_path):
+    jpath, sent = fcp._setup(monkeypatch, tmp_path)
+    res = scanner.run_pipeline(10_000, 0.015, "all", "all", demo=False)
+    assert any(r.shares > 0 for r in res) and scanner.STATE_FAILURE is None and jpath.exists()

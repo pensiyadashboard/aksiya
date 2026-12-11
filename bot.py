@@ -313,10 +313,12 @@ def check_alerts(state: Dict, bars_by_ticker: Dict[str, List[tuple]], now: Optio
         for ts, _o, high, low, _c in bars:
             if ts <= start:
                 continue
-            if ts + BAR_SECONDS <= now:
-                cursor = max(cursor, ts)  # faqat yopilgan shamgacha suriladi
-            if "stop" in done:
+            if ts + BAR_SECONDS > now:
+                # Yopilmagan sham: high/low hali o'zgarishi mumkin — signal ham, kursor ham yo'q.
                 break
+            cursor = max(cursor, ts)
+            if "stop" in done:
+                continue  # stop yuborilgan: boshqa ogohlantirish yo'q, kursor yopilgan shamlar bo'ylab suriladi
             hit_stop = low <= pos["stop"]
             hit_target = high >= pos["target"]
             when = datetime.fromtimestamp(ts, timezone.utc).strftime("%m-%d %H:%M UTC")
