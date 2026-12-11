@@ -130,3 +130,12 @@ def test_all_incomplete_means_zero_not_filler_picks():
     assert not ranked(data)
     out = "\n".join(messages(data))
     assert "TOP 0" in out and "nomzod topilmadi" in out
+
+
+def test_research_only_format_does_not_mutate_orders_or_candidate():
+    original = stock("SAFE", 98, shares=7, signal="KUCHLI KIRISH")
+    before = vars(original).copy()
+    _ = messages([original])
+    assert vars(original) == before
+    # A displayed research observation must never create or confirm a paper order.
+    assert "PAPER order emas" in "\n".join(messages([original]))
