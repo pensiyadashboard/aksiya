@@ -251,6 +251,7 @@ class Params:
     # taqqoslash rejimlari va golden testlar uchun.
     bot_parity: bool = True
     gap_reserve: float = 0.02  # market buyurtma gap zaxirasi (paper_journal.GAP_RESERVE_PCT bilan bir xil)
+    random_select_seed: Optional[int] = None  # tadqiqot: ball o'rniga tasodifiy tanlov (faqat _simulate_bot)
 
     def engine_cfg(self) -> "engine.EngineConfig":
         return engine.EngineConfig(
@@ -456,8 +457,12 @@ def _simulate_bot(panel: Panel, p: Params) -> Result:
                 k = i - 1
                 sc = panel.score_v5[k] if p.scoring == "v5" else (panel.score_v2[k] if p.scoring == "v2" else panel.score[k])
                 mask = panel.eligible[k] & (sc >= p.min_score)
-                cand = [j for j in np.flatnonzero(mask) if j not in held_sod]
-                cand.sort(key=lambda j: (sc[j], panel.rs[k, j]), reverse=True)
+                if p.random_select_seed is None:
+                    cand = [j for j in np.flatnonzero(mask) if j not in held_sod]
+                    cand.sort(key=lambda j: (sc[j], panel.rs[k, j]), reverse=True)
+                else:  # tasodifiy tanlov bazasi: ball ishlatilmaydi, faqat bir xil likvidlik/eligible filtri
+                    cand = [int(j) for j in np.flatnonzero(panel.eligible[k]) if j not in held_sod]
+                    np.random.default_rng((p.random_select_seed, i)).shuffle(cand)
                 limit_n = min(p.top_n, p.bear_max_picks) if panel.bear[k] else p.top_n
                 slots = max(limit_n - slots_sod, 0)
                 risk_budget = equity_prev * p.risk_pct * panel.regime_mult[k]

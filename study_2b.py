@@ -137,6 +137,21 @@ def partial_years(idx: pd.DatetimeIndex) -> List[int]:
     return out
 
 
+def pf(vals: List[float]) -> float:
+    w = sum(v for v in vals if v > 0)
+    l_ = -sum(v for v in vals if v < 0)
+    return w / l_ if l_ > 0 else (float("inf") if w > 0 else 0.0)
+
+
+def r_ci95(rs: List[float]) -> Tuple[float, float]:
+    """O'rtacha R uchun 95% ishonch oralig'i (normal yaqinlashuv; savdolar mustaqil deb olinadi)."""
+    if len(rs) < 2:
+        return (float("nan"), float("nan"))
+    a = np.asarray(rs, float)
+    se = a.std(ddof=1) / math.sqrt(len(a))
+    return (float(a.mean() - 1.96 * se), float(a.mean() + 1.96 * se))
+
+
 def metrics(res: bt.Result) -> Dict:
     eq = res.equity
     s = bt.curve_stats(eq)
@@ -163,6 +178,8 @@ def metrics(res: bt.Result) -> Dict:
         "start": str(eq.index[0].date()), "end": str(eq.index[-1].date()), "years": round(yrs, 2),
         "cagr": s["cagr"], "total": s["total"], "max_dd": s["max_dd"], "sharpe": s["sharpe"],
         "pf_usd": t["pf"], "win_rate": t["win_rate"], "avg_r": t["avg_r"], "trades": t["count"],
+        "avg_r_ci95": r_ci95([tr.r_multiple for tr in res.trades]),
+        "pf_before_costs": pf([tr.pnl + tr.fees + tr.slippage for tr in res.trades]),
         "avg_hold_days": t["avg_hold"],
         "exposure_avg": float(expo.mean() * 100), "turnover_x_per_year": float(notional / eq.mean() / yrs),
         "fees_usd": fees, "slippage_usd": slip, "costs_pct_of_capital_per_year": (fees + slip) / res.params.capital / yrs * 100,
@@ -235,16 +252,17 @@ def walk_forward(panel: bt.Panel, scoring: str, cfg, capital: float, risk_pct: f
     for idx in range(2, len(years)):
         y, s, e = years[idx]
         tr_s, tr_e = years[idx - 2][1], years[idx - 1][2]
-        best, best_key = d, None
+        best, best_key, train = d, None, {}
         for ms in grid:
             r = run_window(panel, mode_params("bot", scoring, cfg, capital, risk_pct, ms), tr_s, tr_e)
             st = bt.curve_stats(r.equity)
+            train[ms] = round(st["sharpe"], 3)
             key = (round(st["sharpe"], 6), -abs(ms - d))  # teng bo'lsa standartga yaqini
             if best_key is None or key > best_key:
                 best, best_key = ms, key
         r = run_window(panel, mode_params("bot", scoring, cfg, capital, risk_pct, best), s, e)
         st = bt.curve_stats(r.equity)
-        wf[y] = {"chosen_min_score": best, "return": st["total"], "max_dd": st["max_dd"], "trades": len(r.trades),
+        wf[y] = {"chosen_min_score": best, "train_sharpe": train, "return": st["total"], "max_dd": st["max_dd"], "trades": len(r.trades),
                  "frozen_return": frozen[y]["return"]}
 
     def chain(vals: List[float]) -> float:
@@ -287,12 +305,14 @@ def render(out: Dict) -> str:
     L.append("")
     L.append("## Asosiy jadval (bir xil ma'lumot va sanalar)")
     L.append("")
-    L.append("| Ball | Rejim | CAGR | Jami | PF($) | Sharpe | Max DD | Exposure | Aylanma/yil | Savdo | Xarajat/yil | SPY CAGR | Exp.-SPY CAGR |")
-    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    L.append("| Ball | Rejim | CAGR | Jami | PF($) | PF xarajatsiz | O'rtacha R (95% CI) | Sharpe | Max DD | Exposure | Aylanma/yil | Savdo | Xarajat/yil | SPY CAGR | Exp.-SPY CAGR |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for sc in out["scorings"]:
         for mode in MODES:
             r = out["runs"][sc][mode]
-            L.append(f"| {sc} | {mode} | {_f(r['cagr'])} | {_f(r['total'])} | {_f(r['pf_usd'], False)} | {_f(r['sharpe'], False)} | "
+            ci = r["avg_r_ci95"]
+            L.append(f"| {sc} | {mode} | {_f(r['cagr'])} | {_f(r['total'])} | {_f(r['pf_usd'], False)} | {_f(r['pf_before_costs'], False)} | "
+                     f"{r['avg_r']:+.3f} ({ci[0]:+.3f}..{ci[1]:+.3f}) | {_f(r['sharpe'], False)} | "
                      f"{_f(r['max_dd'], sign=False)} | {_f(r['exposure_avg'], sign=False)} | {r['turnover_x_per_year']:.1f}x | {r['trades']} | "
                      f"{r['costs_pct_of_capital_per_year']:.2f}% | {_f(r['spy']['cagr'])} | {_f(r['exposure_matched']['cagr'])} |")
     L.append("")
@@ -317,12 +337,21 @@ def render(out: Dict) -> str:
         L.append("")
         L.append(f"Walk-forward (min_score to'ri {w['grid']}, oldingi 2 yil Sharpe bo'yicha tanlanadi; har yil yangi kapital):")
         L.append("")
-        L.append("| Yil | Tanlangan ball | WF natija | Muzlatilgan standart | Savdo |")
-        L.append("|---|---|---|---|---|")
+        L.append("| Yil | Tanlangan ball | O'qitish Sharpe (to'r bo'yicha) | WF natija | Muzlatilgan standart | Savdo |")
+        L.append("|---|---|---|---|---|---|")
         for y, v in w["walk_forward"].items():
             tag = " (qisman)" if int(y) in r["partial_years"] else ""
-            L.append(f"| {y}{tag} | {v['chosen_min_score']:.0f} | {_f(v['return'])} | {_f(v['frozen_return'])} | {v['trades']} |")
-        L.append(f"| Jami OOS | | {_f(w['oos_total_wf'])} | {_f(w['oos_total_frozen_same_years'])} | |")
+            ts = " / ".join(f"{float(sh):.2f}" for sh in v.get("train_sharpe", {}).values())
+            L.append(f"| {y}{tag} | {v['chosen_min_score']:.0f} | {ts} | {_f(v['return'])} | {_f(v['frozen_return'])} | {v['trades']} |")
+        L.append(f"| Jami OOS | | | {_f(w['oos_total_wf'])} | {_f(w['oos_total_frozen_same_years'])} | |")
+    rb = out.get("random_baseline")
+    if rb:
+        L.append("")
+        L.append(f"## Tasodifiy tanlov bazasi ({len(rb['runs'])} seed; bir xil filtr, bajarilish va xarajat, ball yo'q)")
+        L.append("")
+        L.append(f"- CAGR: mediana {_f(rb['cagr_median'])}, 5–95% oralig'i {_f(rb['cagr_p5'])} .. {_f(rb['cagr_p95'])}; PF($) mediana {rb['pf_median']:.2f}")
+        L.append("- Strategiya (bot) tasodifiy natijalarning necha foizidan yaxshi: "
+                 + ", ".join(f"{sc} {v:.0f}%" for sc, v in rb["strategy_percentile"].items()))
     if out.get("sensitivity"):
         L.append("")
         L.append("## Sezgirlik (v1, bot rejimi; tasdiqlanmagan taxminlar)")
@@ -361,6 +390,7 @@ def main(argv: Optional[List[str]] = None) -> Dict:
     ap.add_argument("--risk-pct", type=float, default=1.5)
     ap.add_argument("--scorings", default=",".join(SCORINGS))
     ap.add_argument("--no-wf", action="store_true")
+    ap.add_argument("--random-seeds", type=int, default=20)
     ap.add_argument("--out", default="study_out")
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
@@ -408,6 +438,20 @@ def main(argv: Optional[List[str]] = None) -> Dict:
             print(f"{sc} {mode}: CAGR {runs[sc][mode]['cagr']:+.2f}% PF {runs[sc][mode]['pf_usd']:.2f} savdo {runs[sc][mode]['trades']}", flush=True)
         if not a.no_wf:
             wf[sc] = walk_forward(panel_new, sc, cfg, capital, risk, warmup)
+    # Tasodifiy tanlov bazasi: bir xil eligible/likvidlik, bir xil bajarilish va xarajat, ball ishlatilmaydi.
+    rnd: Dict = {}
+    if a.random_seeds > 0:
+        base = mode_params("bot", scorings[0], cfg, capital, risk)
+        vals = []
+        for seed in range(a.random_seeds):
+            m_ = metrics(bt.simulate(panel_new, replace(base, random_select_seed=seed)))
+            vals.append({"seed": seed, "cagr": m_["cagr"], "pf_usd": m_["pf_usd"], "sharpe": m_["sharpe"],
+                         "max_dd": m_["max_dd"], "trades": m_["trades"]})
+        cg = np.array([v["cagr"] for v in vals])
+        rnd = {"runs": vals, "cagr_median": float(np.median(cg)), "cagr_p5": float(np.percentile(cg, 5)),
+               "cagr_p95": float(np.percentile(cg, 95)),
+               "pf_median": float(np.median([v["pf_usd"] for v in vals])),
+               "strategy_percentile": {sc: float((cg < runs[sc]["bot"]["cagr"]).mean() * 100) for sc in scorings}}
     sens: Dict[str, Dict] = {}
     if "v1" in scorings:
         base = mode_params("bot", "v1", cfg, capital, risk)
@@ -418,6 +462,8 @@ def main(argv: Optional[List[str]] = None) -> Dict:
             "xarajat/risk chegarasi o'chiq": (panel_new, replace(base, max_cost_risk=None)),
             "risk 1%": (panel_new, replace(base, risk_pct=0.01)),
             "kapital $50 000": (panel_new, replace(base, capital=50_000.0)),
+            "xarajatsiz (0%, chegara o'chiq)": (panel_new, replace(base, commission_pct=0.0, min_commission=0.0,
+                                                                      slippage_pct=0.0, max_cost_risk=None)),
             "slippage 0.15% (xarajat/risk chegarasi o'chiq)": (panel_new, replace(base, slippage_pct=0.0015, max_cost_risk=None)),
             "likvidlik $50M": (bt.build_panel(pm, liquidity=replace(cfg, min_dollar_volume=50e6)), base),
         }
@@ -430,7 +476,7 @@ def main(argv: Optional[List[str]] = None) -> Dict:
         "coverage": coverage(pm, requested), "limitations": LIMITATIONS,
     }
     out = {"manifest": manifest, "engine": cfg.describe(), "scorings": scorings, "runs": runs, "walk_forward": wf,
-           "sensitivity": sens}
+           "sensitivity": sens, "random_baseline": rnd}
     if a.no_wf:
         out["walk_forward"] = {sc: {"grid": [], "walk_forward": {}, "oos_total_wf": float("nan"),
                                     "oos_total_frozen_same_years": float("nan")} for sc in scorings}

@@ -73,3 +73,19 @@ def test_study_demo_smoke(tmp_path, monkeypatch):
         assert all(out["runs"]["v1"][mode]["checks"].values()), mode
     assert (tmp_path / "report.md").exists() and (tmp_path / "manifest.json").exists()
     assert "DEMO" in out["manifest"]["source"]
+
+
+def test_random_baseline_deterministic_and_score_free():
+    panel = bt.build_panel(_pm())
+    p = bt.Params(commission_pct=0.001, slippage_pct=0.0005, risk_includes_costs=True, random_select_seed=7)
+    a, b = bt.simulate(panel, p), bt.simulate(panel, p)
+    assert [t.__dict__ for t in a.trades] == [t.__dict__ for t in b.trades]
+    panel.score[:] = 0.0  # ball ishlatilmaydi
+    c = bt.simulate(panel, p)
+    assert [t.__dict__ for t in a.trades] == [t.__dict__ for t in c.trades]
+
+
+def test_pf_and_r_ci():
+    assert st.pf([2.0, -1.0, 1.0]) == pytest.approx(3.0)
+    lo, hi = st.r_ci95([1.0, -1.0, 1.0, -1.0])
+    assert lo < 0 < hi
