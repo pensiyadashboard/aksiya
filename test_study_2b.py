@@ -3,6 +3,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from dataclasses import replace
+
 import backtest as bt
 import study_2b as st
 
@@ -80,9 +82,19 @@ def test_random_baseline_deterministic_and_score_free():
     p = bt.Params(commission_pct=0.001, slippage_pct=0.0005, risk_includes_costs=True, random_select_seed=7)
     a, b = bt.simulate(panel, p), bt.simulate(panel, p)
     assert [t.__dict__ for t in a.trades] == [t.__dict__ for t in b.trades]
-    panel.score[:] = 0.0  # ball ishlatilmaydi
+    # Nomzodlar to'plami strategiya bilan bir xil: ball chegarasidan o'tmaganlar tanlanmaydi,
+    # o'tganlar ichida esa ball qiymati tartibga ta'sir qilmaydi.
+    blocked = set(panel.tickers[: len(panel.tickers) // 2])
+    for j, tk in enumerate(panel.tickers):
+        if tk in blocked:
+            panel.score[:, j] = 0.0
     c = bt.simulate(panel, p)
-    assert [t.__dict__ for t in a.trades] == [t.__dict__ for t in c.trades]
+    assert c.trades and not {tr.ticker for tr in c.trades} & blocked
+    panel2 = bt.build_panel(_pm())
+    panel2.score[:] = np.where(np.isnan(panel2.score), np.nan, 99.0)  # hamma o'tadi, ball bir xil
+    d = bt.simulate(panel2, p)
+    e = bt.simulate(bt.build_panel(_pm()), replace(p, min_score=-1e9))
+    assert [x.__dict__ for x in d.trades] == [x.__dict__ for x in e.trades]
 
 
 def test_pf_and_r_ci():

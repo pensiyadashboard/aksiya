@@ -6,6 +6,8 @@
 - Ochilishdagi maqsad gapi kun ichidagi stopdan oldin.
 - Paper va backtest zaxira qoidasi bitta funksiya.
 """
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -135,3 +137,65 @@ def test_market_gap_shrinks_to_reserve_like_paper(monkeypatch):
     df = pd.DataFrame([a[2]], columns=["Open", "High", "Low", "Close"], index=[DATES[2]])
     pj.update_outcomes({"version": 1, "entries": [e]}, {"A": df})
     assert e["shares"] < sig and tr.shares == e["shares"]
+
+
+def test_limit_cannot_fill_from_signal_day_bar():
+    # k (=1) kuni past limitdan past, lekin buyurtma faqat i=2 dan faol; keyingi shamlar limitga tushmaydi.
+    a = [FLAT, (110.0, 110.5, 95.0, 110.0)] + [(110.0, 110.5, 109.8, 110.0)] * 8
+    panel = _panel({"A": (a, 10 / 3, 100.0, [1])})
+    r = bt.simulate(panel, _params(risk_pct=0.01))
+    assert not r.trades and r.skipped.get("limit bajarilmadi") == 1
+
+
+def test_nan_bar_not_counted_for_limit_expiry_like_paper(monkeypatch):
+    nan = (float("nan"),) * 4
+    lim_bar = (110.0, 110.5, 109.8, 110.0)
+    a = [FLAT, (110.0, 110.5, 109.5, 110.0), nan, lim_bar, lim_bar, (109.0, 109.5, 105.0, 106.0)] + [FLAT] * 4
+    panel = _panel({"A": (a, 10 / 3, 100.0, [1])})
+    r = bt.simulate(panel, _params(risk_pct=0.01))
+    assert r.trades and r.trades[0].entry_date == DATES[5]  # NaN kun hisoblanmadi: 3-to'liq shamda bajarildi
+    # paper jurnal ham xuddi shunday
+    monkeypatch.setattr(pj, "SLIPPAGE_PCT", 0.0005)
+    monkeypatch.setattr(pj, "COMMISSION_PCT", 0.001)
+    limit = round(min(110.0, max(100 * 1.015, 110 - 0.15 * 10 / 3)), 2)
+    e = {"signal_date": str(DATES[1].date()), "ticker": "A", "status": "pending", "order": "limit", "close": 110.0,
+         "entry": limit, "stop": round(limit - 5, 2), "breakeven": round(limit + 5, 2), "target": round(limit + 10, 2),
+         "shares": 5, "reserved_cash": 1e6, "reserved_risk": 1e6, "exit_rules": 2}
+    df = pd.DataFrame(a[2:6], columns=["Open", "High", "Low", "Close"], index=DATES[2:6])
+    pj.update_outcomes({"version": 1, "entries": [e]}, {"A": df})
+    assert e["fill_date"] == str(DATES[5].date())
+
+
+def test_min_commission_fits_opening_reserve():
+    a = [FLAT] * 3 + [(100.5, 101.0, 99.9, 100.2)] * 7
+    panel = _panel({"A": (a, 10 / 3, 100.0, [1])})
+    p = _params(capital=1_000.0, risk_pct=1.0, min_commission=5.0)
+    r = bt.simulate(panel, p)
+    tr = r.trades[0]
+    assert tr.entry * tr.shares + 5.0 <= p.capital + 1e-9
+    assert r.equity.min() > 0
+
+
+def test_exec_cost_stress_keeps_selection():
+    pm = bt.demo_price_map(n_days=600, n_stocks=10, seed=4)
+    panel = bt.build_panel(pm)
+    base = bt.Params(commission_pct=0.001, slippage_pct=0.0005, risk_includes_costs=True, max_cost_risk=0.10)
+    a, b = bt.simulate(panel, base), bt.simulate(panel, replace(base, exec_cost_mult=2.0))
+    ka = [(t.ticker, t.entry_date) for t in a.trades]
+    kb = [(t.ticker, t.entry_date) for t in b.trades]
+    assert len(set(ka) & set(kb)) >= 0.9 * len(ka)  # tanlov deyarli bir xil (faqat naqd yo'li farq qiladi)
+    fa = sum(t.fees / (t.entry * t.shares) for t in a.trades) / len(a.trades)
+    fb = sum(t.fees / (t.entry * t.shares) for t in b.trades) / len(b.trades)
+    assert fb == pytest.approx(2 * fa, rel=0.05)  # komissiya (notionalga nisbatan) 2 baravar
+
+
+def test_paper_old_entries_keep_old_exit_order():
+    bars = pd.DataFrame([[112.0, 113.0, 94.0, 96.0]], columns=["Open", "High", "Low", "Close"],
+                        index=[pd.Timestamp("2026-01-07")])
+    base = {"signal_date": "2026-01-02", "ticker": "A", "status": "open", "order": "market", "close": 100.0,
+            "entry": 100.0, "stop": 95.0, "breakeven": 105.0, "target": 110.0, "shares": 5, "fill": 100.0,
+            "fill_date": "2026-01-05", "active_stop": 95.0, "held": 1, "last_bar": "2026-01-06",
+            "reserved_cash": 1e4, "reserved_risk": 1e4}
+    old, new = dict(base), dict(base, exit_rules=2)
+    pj.update_outcomes({"version": 1, "entries": [old, new]}, {"A": bars})
+    assert old["exit_reason"] == "stop" and new["exit_reason"] == "maqsad (gap)"

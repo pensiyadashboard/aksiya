@@ -252,6 +252,7 @@ class Params:
     bot_parity: bool = True
     gap_reserve: float = 0.02  # market buyurtma gap zaxirasi (paper_journal.GAP_RESERVE_PCT bilan bir xil)
     random_select_seed: Optional[int] = None  # tadqiqot: ball o'rniga tasodifiy tanlov (faqat _simulate_bot)
+    exec_cost_mult: float = 1.0  # stress: tanlov/hajm asosiy xarajatda, bajarilishda xarajat × shu son
 
     def engine_cfg(self) -> "engine.EngineConfig":
         return engine.EngineConfig(
@@ -335,6 +336,7 @@ class Order:
     res_cash: float
     res_risk: float
     created_idx: int
+    bars_seen: int = 0  # bajarilmagan to'liq shamlar soni (NaN sham hisoblanmaydi — paper jurnal kabi)
 
 
 def _simulate_bot(panel: Panel, p: Params) -> Result:
@@ -348,7 +350,9 @@ def _simulate_bot(panel: Panel, p: Params) -> Result:
     - Chiqishlar: engine.step_exit (gap stop -> gap maqsad -> kun ichida stop -> maqsad; noaniqda stop avval).
     """
     cfg = p.engine_cfg()
-    costs = cfg.costs
+    base_costs = cfg.costs  # tanlov, hajm va zaxira shu xarajat bilan (stressda ham o'zgarmaydi)
+    m = p.exec_cost_mult
+    costs = engine.Costs(base_costs.commission_pct * m, base_costs.min_commission * m, base_costs.slippage_pct * m)
     cfg_fit = replace(cfg, max_cost_risk=None)
     cash = p.capital
     positions: List[Position] = []
@@ -384,6 +388,7 @@ def _simulate_bot(panel: Panel, p: Params) -> Result:
         o, h, l, c = bar(i, od.j)
         if any(math.isnan(x) for x in (o, h, l, c)):
             return None
+        od.bars_seen += 1
         if od.market:
             raw = o
             price, at_open = engine.buy_fill(o, costs), True
@@ -404,7 +409,7 @@ def _simulate_bot(panel: Panel, p: Params) -> Result:
         risk_ps = max(price - od.stop, 0.01)
         pos = Position(od.j, panel.tickers[od.j], price, shares, od.stop, od.be, od.target, i, risk_ps,
                        active_stop=od.stop,
-                       fee_risk=engine.fee_risk(price, od.stop, shares, costs, slip_on_entry=False)
+                       fee_risk=engine.fee_risk(price, od.stop, shares, base_costs, slip_on_entry=False)
                        if p.risk_includes_costs else 0.0, slip_in=price - raw)
         t = engine.OpenTrade(pos.entry, pos.stop, pos.target, pos.be_trigger, pos.active_stop, 0)
         ex = engine.step_exit(t, o, h, l, c, first_day=True, max_hold=p.max_hold_days, last_bar=i == n - 1,
@@ -421,7 +426,7 @@ def _simulate_bot(panel: Panel, p: Params) -> Result:
             # Kun boshidagi holat: pul, risk, slotlar va tickerlar shu bo'yicha (bugungi chiqishlar ertaga).
             equity_prev = equity_vals[-1] if equity_vals else p.capital
             avail_cash = cash - sum(od.res_cash for od in orders)
-            used_risk = _open_risk(positions, costs) + sum(od.res_risk for od in orders)
+            used_risk = _open_risk(positions, base_costs) + sum(od.res_risk for od in orders)
             held_sod = {pos.j for pos in positions} | {od.j for od in orders}
             slots_sod = len(positions) + len(orders)
 
@@ -446,10 +451,10 @@ def _simulate_bot(panel: Panel, p: Params) -> Result:
             keep: List[Order] = []
             for od in orders:
                 done = execute(od, i)
-                if done is None and i - od.created_idx < p.limit_valid_days - 1:
+                if done is None and od.bars_seen < p.limit_valid_days and not (od.market and od.bars_seen):
                     keep.append(od)
                 elif done is None:
-                    skip("limit bajarilmadi")
+                    skip("limit bajarilmadi" if not od.market else "market bajarilmadi")
             orders = keep
 
             # 3) Bugungi signal (k = i-1 yopilishi), skaner kabi darajalar; market ochilishda, limit bugundan.
@@ -460,8 +465,9 @@ def _simulate_bot(panel: Panel, p: Params) -> Result:
                 if p.random_select_seed is None:
                     cand = [j for j in np.flatnonzero(mask) if j not in held_sod]
                     cand.sort(key=lambda j: (sc[j], panel.rs[k, j]), reverse=True)
-                else:  # tasodifiy tanlov bazasi: ball ishlatilmaydi, faqat bir xil likvidlik/eligible filtri
-                    cand = [int(j) for j in np.flatnonzero(panel.eligible[k]) if j not in held_sod]
+                else:  # tasodifiy tanlov bazasi: strategiya bilan AYNAN bir xil nomzodlar to'plami (filtr + ball
+                    # chegarasi), faqat tartib tasodifiy — reyting qo'shgan qiymatni o'lchaydi.
+                    cand = [int(j) for j in np.flatnonzero(mask) if j not in held_sod]
                     np.random.default_rng((p.random_select_seed, i)).shuffle(cand)
                 limit_n = min(p.top_n, p.bear_max_picks) if panel.bear[k] else p.top_n
                 slots = max(limit_n - slots_sod, 0)
@@ -478,7 +484,7 @@ def _simulate_bot(panel: Panel, p: Params) -> Result:
                     be, target = round(entry + p.be_atr * atr, 2), round(entry + p.target_atr * atr, 2)
                     budget = min(risk_budget, max(port_cap - used_risk, 0.0))
                     shares, why = engine.size_position(entry, stop, budget, max(avail_cash, 0.0), cfg)
-                    cash_ps, risk_ps = engine.order_reserve(entry, stop, market, costs, p.gap_reserve)
+                    cash_ps, risk_ps = engine.order_reserve(entry, stop, market, base_costs, p.gap_reserve)
                     if shares > 0:  # zaxira (gap/slippage bilan) pul va riskka sig'sin
                         shares = min(shares, engine.floor_shares(max(avail_cash, 0.0) / cash_ps, cfg.fractional),
                                      engine.floor_shares(budget / risk_ps, cfg.fractional))
@@ -489,10 +495,10 @@ def _simulate_bot(panel: Panel, p: Params) -> Result:
                     avail_cash -= od.res_cash
                     used_risk += od.res_risk
                     done = execute(od, i)
-                    if done is None and p.limit_valid_days > 1:
-                        orders.append(od)
+                    if done is None and (od.bars_seen < p.limit_valid_days) and not (od.market and od.bars_seen):
+                        orders.append(od)  # market: NaN ochilishda keyingi to'liq shamda (paper kabi)
                     elif done is None:
-                        skip("limit bajarilmadi")
+                        skip("limit bajarilmadi" if not od.market else "market bajarilmadi")
 
         # 4) Kun oxiridagi kapital (mark-to-market) va exposure.
         mtm = 0.0

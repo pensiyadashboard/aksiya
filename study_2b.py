@@ -38,6 +38,8 @@ import engine
 
 SCORINGS = ("v1", "v2", "v5")
 MODES = ("legacy", "cost_only", "bot", "bot_2x")
+MODE_LABEL = {"legacy": "legacy", "cost_only": "cost_only", "bot": "bot (texnik proksi)",
+              "bot_2x": "bot, xarajat 2x (tanlov o'zgarmas)"}
 PRICE_COLS = ["Open", "High", "Low", "Close", "Volume"]
 
 
@@ -107,7 +109,13 @@ LIMITATIONS = [
     "Fundamental, yangiliklar va hisobot sanalari tarixiy emas: faqat texnik ball sinovdan o'tadi (bot esa fundamental/"
     "yangilik ballini ham qo'shadi). v5 'Tarix' ko'rsatkichi (historical_v5) LEGACY: kirish kuni maqsad va eski gap "
     "tartibi, backtest/paper bilan to'liq teng emas.",
-    "Yo'q shamlar (NaN) kunlari pozitsiya ushlab turiladi, chiqish tekshirilmaydi; yangi kirish bo'lmaydi.",
+    "Yo'q shamlar (NaN) kunlari pozitsiya ushlab turiladi, chiqish tekshirilmaydi; yangi kirish bo'lmaydi. Qamrov "
+    "hisobotidagi 'yo'q shamli' soni faqat har tikerning birinchi va oxirgi qatori ORASIDAGI bo'shliqlarni sanaydi; "
+    "keyin listing bo'lgan yoki delisted (umuman yuklanmagan) kompaniyalar alohida — kech boshlangan va yo'q ro'yxatlarda.",
+    "SPY benchmarki ham tuzatilgan narxda (dividend bilan). Strategiya narxlari ham tuzatilgan, lekin naqd qoldiq "
+    "daromadi 0% deb olinadi.",
+    "Noaniqlik: o'rtacha R uchun haftalik blok-bootstrap, ortiqcha daromad uchun 3 oylik blok-bootstrap; tasodifiy "
+    "tanlov bazasi 20 seed — izlanish (exploratory) natijasi, qat'iy p-qiymat emas.",
     "Sham ichidagi tartib noma'lum: stop va maqsad bir kunda bo'lsa stop olinadi (konservativ).",
     "Kapital $10 000, risk 1.5%, komissiya 0.1%, minimal $0, slippage 0.05%, likvidlik $20M, xarajat/risk 10% — "
     "egasining broker bo'yicha tasdiqlanmagan TAXMINLARI; sezgirlik jadvallari ilova qilingan.",
@@ -141,6 +149,37 @@ def pf(vals: List[float]) -> float:
     w = sum(v for v in vals if v > 0)
     l_ = -sum(v for v in vals if v < 0)
     return w / l_ if l_ > 0 else (float("inf") if w > 0 else 0.0)
+
+
+def r_block_ci(trades: List["bt.Trade"], n_boot: int = 2000, seed: int = 0) -> Tuple[float, float]:
+    """O'rtacha R uchun 95% oraliq: HAFTALIK BLOK-bootstrap (bir haftada kirgan savdolar bitta blok —
+    bir kunda bozor bilan birga harakatlanadigan savdolar mustaqil deb olinmaydi)."""
+    if len(trades) < 2:
+        return (float("nan"), float("nan"))
+    df = pd.DataFrame({"w": [pd.Timestamp(t.entry_date).to_period("W") for t in trades],
+                       "r": [t.r_multiple for t in trades]})
+    g = df.groupby("w")["r"].agg(["sum", "count"])
+    sums, cnts = g["sum"].to_numpy(), g["count"].to_numpy()
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(g), size=(n_boot, len(g)))
+    means = sums[idx].sum(axis=1) / cnts[idx].sum(axis=1)
+    return (float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5)))
+
+
+def excess_block_ci(eq: pd.Series, bench: pd.Series, block: int = 63, n_boot: int = 2000, seed: int = 0) -> Tuple[float, float, float]:
+    """Benchmarkdan yillik ortiqcha daromad (log, %): nuqta va 90% oraliq, 3 oylik (63 kun) bloklar
+    bilan harakatlanuvchi blok-bootstrap."""
+    d = (np.log(eq).diff() - np.log(bench).diff()).dropna().to_numpy()
+    n = len(d)
+    if n < block * 2:
+        return (float("nan"),) * 3
+    point = d.mean() * 252 * 100
+    rng = np.random.default_rng(seed)
+    k = int(math.ceil(n / block))
+    starts = rng.integers(0, n - block + 1, size=(n_boot, k))
+    sample = np.stack([np.concatenate([d[s:s + block] for s in row])[:n] for row in starts])
+    ann = sample.mean(axis=1) * 252 * 100
+    return (float(point), float(np.percentile(ann, 5)), float(np.percentile(ann, 95)))
 
 
 def r_ci95(rs: List[float]) -> Tuple[float, float]:
@@ -178,7 +217,9 @@ def metrics(res: bt.Result) -> Dict:
         "start": str(eq.index[0].date()), "end": str(eq.index[-1].date()), "years": round(yrs, 2),
         "cagr": s["cagr"], "total": s["total"], "max_dd": s["max_dd"], "sharpe": s["sharpe"],
         "pf_usd": t["pf"], "win_rate": t["win_rate"], "avg_r": t["avg_r"], "trades": t["count"],
-        "avg_r_ci95": r_ci95([tr.r_multiple for tr in res.trades]),
+        "avg_r_ci95_naive": r_ci95([tr.r_multiple for tr in res.trades]),
+        "avg_r_ci95_block": r_block_ci(res.trades),
+        "excess_vs_expo_spy": excess_block_ci(eq, em),
         "pf_before_costs": pf([tr.pnl + tr.fees + tr.slippage for tr in res.trades]),
         "avg_hold_days": t["avg_hold"],
         "exposure_avg": float(expo.mean() * 100), "turnover_x_per_year": float(notional / eq.mean() / yrs),
@@ -209,10 +250,9 @@ def mode_params(mode: str, scoring: str, cfg: engine.EngineConfig, capital: floa
     if mode == "bot":
         return replace(new, bot_parity=True)
     if mode == "bot_2x":
-        # Xarajat/risk chegarasi ham 2x: savdolar tanlovi o'zgarmasin, faqat xarajat og'irlashsin.
-        return replace(new, bot_parity=True, commission_pct=c.commission_pct * 2, min_commission=c.min_commission * 2,
-                       slippage_pct=c.slippage_pct * 2,
-                       max_cost_risk=None if cfg.max_cost_risk is None else cfg.max_cost_risk * 2)
+        # Sof xarajat stressi: tanlov, hajm va xarajat/risk filtri asosiy xarajat bilan (bir xil nomzodlar),
+        # bajarilishda komissiya, minimal komissiya va slippage 2 baravar.
+        return replace(new, bot_parity=True, exec_cost_mult=2.0)
     raise ValueError(mode)
 
 
@@ -295,6 +335,10 @@ def render(out: Dict) -> str:
     cov = m["coverage"]
     L.append("# 2B: haqiqiy ma'lumotda backtest (Telegram'siz)")
     L.append("")
+    L.append("> **Texnik proksi:** 'bot' rejimi botning bajarilish qoidalarini (darajalar, zaxira, xronologiya) takrorlaydi, "
+             "lekin faqat TEXNIK ball bilan — tarixiy fundamental/yangilik/hisobot ma'lumoti yo'q. To'liq vaznli jonli V5 "
+             "haqida xulosa chiqarilmaydi. Universe — bugungi tarkib (survivorship bias). Savdo tavsiyasi emas.")
+    L.append("")
     L.append(f"- Commit: `{m['commit']}` · ma'lumot sha256: `{m['data_sha256'][:16]}…` · konfiguratsiya sha256: `{m['config_sha256'][:16]}…`")
     L.append(f"- Ma'lumot: {m['source']}, {cov['start']} — {cov['end']} ({cov['trading_days']} savdo kuni), "
              f"{cov['received']}/{cov['requested']} ticker; yo'q: {len(cov['missing_tickers'])} "
@@ -305,13 +349,13 @@ def render(out: Dict) -> str:
     L.append("")
     L.append("## Asosiy jadval (bir xil ma'lumot va sanalar)")
     L.append("")
-    L.append("| Ball | Rejim | CAGR | Jami | PF($) | PF xarajatsiz | O'rtacha R (95% CI) | Sharpe | Max DD | Exposure | Aylanma/yil | Savdo | Xarajat/yil | SPY CAGR | Exp.-SPY CAGR |")
+    L.append("| Ball | Rejim | CAGR | Jami | PF($) | PF xarajatsiz | O'rtacha R (95%, haftalik blok-bootstrap) | Sharpe | Max DD | Exposure | Aylanma/yil | Savdo | Xarajat/yil | SPY CAGR | Exp.-SPY CAGR |")
     L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for sc in out["scorings"]:
         for mode in MODES:
             r = out["runs"][sc][mode]
-            ci = r["avg_r_ci95"]
-            L.append(f"| {sc} | {mode} | {_f(r['cagr'])} | {_f(r['total'])} | {_f(r['pf_usd'], False)} | {_f(r['pf_before_costs'], False)} | "
+            ci = r["avg_r_ci95_block"]
+            L.append(f"| {sc} | {MODE_LABEL[mode]} | {_f(r['cagr'])} | {_f(r['total'])} | {_f(r['pf_usd'], False)} | {_f(r['pf_before_costs'], False)} | "
                      f"{r['avg_r']:+.3f} ({ci[0]:+.3f}..{ci[1]:+.3f}) | {_f(r['sharpe'], False)} | "
                      f"{_f(r['max_dd'], sign=False)} | {_f(r['exposure_avg'], sign=False)} | {r['turnover_x_per_year']:.1f}x | {r['trades']} | "
                      f"{r['costs_pct_of_capital_per_year']:.2f}% | {_f(r['spy']['cagr'])} | {_f(r['exposure_matched']['cagr'])} |")
@@ -320,6 +364,10 @@ def render(out: Dict) -> str:
            for k, v in out["runs"][sc][mode]["checks"].items() if not v]
     L.append(f"Hisob tekshiruvlari (naqd = boshlang'ich + Σpnl, pnl = yalpi − komissiya, NaN yo'q, exposure 0..1): "
              f"{'hammasi o‘tdi' if not bad else 'XATO: ' + ', '.join(bad)}")
+    L.append("")
+    L.append("Exp.-SPY dan ortiqcha yillik daromad (3 oylik blok-bootstrap, 90%): " + "; ".join(
+        f"{sc} {_f(out['runs'][sc]['bot']['excess_vs_expo_spy'][0])} ({_f(out['runs'][sc]['bot']['excess_vs_expo_spy'][1])}..{_f(out['runs'][sc]['bot']['excess_vs_expo_spy'][2])})"
+        for sc in out["scorings"]) + " — bot (texnik proksi) rejimi.")
     L.append("")
     L.append("PF($) — dollar foyda/zarar nisbati. Exp.-SPY — har kuni strategiya exposure'i ulushida SPY, qolgani naqd (0%). "
              "Xarajat/yil — komissiya + slippage, boshlang'ich kapitalga nisbatan.")
@@ -347,9 +395,14 @@ def render(out: Dict) -> str:
     rb = out.get("random_baseline")
     if rb:
         L.append("")
-        L.append(f"## Tasodifiy tanlov bazasi ({len(rb['runs'])} seed; bir xil filtr, bajarilish va xarajat, ball yo'q)")
+        L.append(f"## Tasodifiy tanlov bazasi — izlanish natijasi ({len(rb['runs'])} seed)")
+        L.append("")
+        L.append(f"Nomzodlar to'plami {rb['scoring_for_pool']} strategiyasi bilan AYNAN bir xil (likvidlik/texnik filtr + ball "
+                 "chegarasi), bajarilish va xarajat bir xil; faqat nomzodlar tartibi tasodifiy. Boshqa ball tizimlari uchun "
+                 "to'plam biroz farq qiladi.")
         L.append("")
         L.append(f"- CAGR: mediana {_f(rb['cagr_median'])}, 5–95% oralig'i {_f(rb['cagr_p5'])} .. {_f(rb['cagr_p95'])}; PF($) mediana {rb['pf_median']:.2f}")
+        L.append(f"- Taqqoslanuvchanlik (mediana): savdo {rb['trades_median']:.0f}, aylanma {rb['turnover_median']:.1f}x/yil, exposure {rb['exposure_median']:.1f}%")
         L.append("- Strategiya (bot) tasodifiy natijalarning necha foizidan yaxshi: "
                  + ", ".join(f"{sc} {v:.0f}%" for sc, v in rb["strategy_percentile"].items()))
     if out.get("sensitivity"):
@@ -446,11 +499,16 @@ def main(argv: Optional[List[str]] = None) -> Dict:
         for seed in range(a.random_seeds):
             m_ = metrics(bt.simulate(panel_new, replace(base, random_select_seed=seed)))
             vals.append({"seed": seed, "cagr": m_["cagr"], "pf_usd": m_["pf_usd"], "sharpe": m_["sharpe"],
-                         "max_dd": m_["max_dd"], "trades": m_["trades"]})
+                         "max_dd": m_["max_dd"], "trades": m_["trades"], "turnover": m_["turnover_x_per_year"],
+                         "exposure": m_["exposure_avg"]})
         cg = np.array([v["cagr"] for v in vals])
         rnd = {"runs": vals, "cagr_median": float(np.median(cg)), "cagr_p5": float(np.percentile(cg, 5)),
                "cagr_p95": float(np.percentile(cg, 95)),
                "pf_median": float(np.median([v["pf_usd"] for v in vals])),
+               "trades_median": float(np.median([v["trades"] for v in vals])),
+               "turnover_median": float(np.median([v["turnover"] for v in vals])),
+               "exposure_median": float(np.median([v["exposure"] for v in vals])),
+               "scoring_for_pool": scorings[0],
                "strategy_percentile": {sc: float((cg < runs[sc]["bot"]["cagr"]).mean() * 100) for sc in scorings}}
     sens: Dict[str, Dict] = {}
     if "v1" in scorings:

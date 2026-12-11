@@ -66,7 +66,7 @@ jobs:
           ra = json.load(open("frozen/results.json"))["runs"]; rb = json.load(open("study_out/results.json"))["runs"]
           keys = ("cagr", "total", "pf_usd", "sharpe", "max_dd", "trades")
           same = all(abs(ra[s][m][k] - rb[s][m][k]) < 1e-9 for s in rb for m in rb[s] for k in keys)
-          print("natijalar aynan bir xil (qayta tiklandi):", same)
+          print("natijalar oldingi run bilan aynan bir xil:", same, "(kod o'zgargan bo'lsa farq kutiladi; qayta tiklash uchun bir xil commit kerak)")
           PY
           else
             python -u study_2b.py --download --years "${{ github.event.inputs.years || '10' }}" --out study_out
