@@ -227,10 +227,16 @@ def verdict(s: Dict) -> str:
     return "✅ mezon bajarildi (faqat prospektiv kuzatuvga)" if ok else "❌ mezon bajarilmadi"
 
 
-def load_membership(path: str, dates: pd.DatetimeIndex, tickers: List[str]) -> Tuple[pd.DataFrame, str]:
+def load_membership(path: str, dates: pd.DatetimeIndex, tickers: List[str],
+                    renames: Optional[pd.DataFrame] = None) -> Tuple[pd.DataFrame, str]:
+    """renames — ticker_map.load_renames() natijasi: o'zgarish sanasidan oldingi eski tiker yangisi bilan
+    almashtiriladi (nomi o'zgargan kompaniya PIT'dan noto'g'ri chiqib ketmasligi uchun)."""
     raw = open(path, "rb").read()
     m = pd.read_csv(io.BytesIO(raw), parse_dates=["date"]).sort_values("date")
     sets = [frozenset(x.replace(".", "-") for x in str(s).split(",")) for s in m["tickers"]]
+    if renames is not None:
+        import ticker_map
+        sets = ticker_map.apply_renames(m["date"].reset_index(drop=True), sets, renames)
     k = m["date"].searchsorted(dates, side="right") - 1
     mat = np.zeros((len(dates), len(tickers)), dtype=bool)
     col = {t: j for j, t in enumerate(tickers)}

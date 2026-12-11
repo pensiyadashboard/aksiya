@@ -134,6 +134,7 @@ def main(argv=None):
     g.add_argument("--data")
     g.add_argument("--demo", action="store_true")
     ap.add_argument("--membership")
+    ap.add_argument("--renames", help="research/ticker_renames.csv: PIT a'zolikni tiker nomi o'zgarishi bilan moslash")
     ap.add_argument("--no-mid", action="store_true", help="texnik15 (sekin) ni o'tkazib yuborish")
     ap.add_argument("--out", default="bias_out")
     a = ap.parse_args(argv)
@@ -145,6 +146,10 @@ def main(argv=None):
     if a.membership:
         mem, msha = hs.load_membership(a.membership, p.dates, p.tickers)
         mem_map["PIT a'zolar"] = mem
+        if a.renames:
+            import ticker_map
+            rn = ticker_map.load_renames(a.renames)
+            mem_map[f"PIT + nom xaritasi ({len(rn)})"] = hs.load_membership(a.membership, p.dates, p.tickers, rn)[0]
     main_rows, phase_rows = run(p, pm, mem_map, with_mid=not a.no_mid)
     text = render(main_rows, phase_rows, sha, msha)
     if a.demo:
