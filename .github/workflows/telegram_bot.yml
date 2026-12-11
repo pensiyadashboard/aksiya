@@ -1,8 +1,10 @@
-name: Telegram Bot (tugmalar va portfel)
+name: Telegram narx ogohlantirishlari (faqat chiquvchi)
 
-# GitHub Actions doimiy server emas, shuning uchun bot har 10 daqiqada
-# bir marta ishga tushib, Telegram'dagi yangi tugma bosishlar va buyruqlarni
-# qayta ishlaydi. (GitHub jadvali ba'zan bir necha daqiqaga kechikadi.)
+# FAQAT CHIQUVCHI: bot tokenining kiruvchi yangilanishlarini boshqa xizmat (webhook)
+# qabul qiladi. bot.py getUpdates/setWebhook/deleteWebhook chaqirmaydi (kodda taqiqlangan),
+# tugma va buyruqlarni qabul qilmaydi. Faqat kuzatilayotgan pozitsiyalar bo'lsa,
+# bozor soatlarida yopilgan 5 daqiqalik shamlar bo'yicha ogohlantirish yuboradi.
+# Holat yo'q va init so'ralmagan bo'lsa: hech narsa yaratilmaydi, run yashil.
 #
 # Holat: bot_state/state.enc (AES-256-GCM, kalit STATE_KEY secret).
 # Zaxira: mazmun o'zgargan har safar shifrlangan nusxa artifact sifatida 90 kun saqlanadi
@@ -10,7 +12,8 @@ name: Telegram Bot (tugmalar va portfel)
 # bot fail-closed to'xtaydi; "recover_from_backup" bilan qo'lda tiklanadi.
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    # AQSh bozori soatlari (UTC, ish kunlari), har 30 daqiqada.
+    - cron: '*/30 13-21 * * 1-5'
   workflow_dispatch:
     inputs:
       init_state:
@@ -22,7 +25,7 @@ on:
         required: false
         default: 'false'
 
-# Ikki nusxa bir vaqtda ishlab, bitta tugmani ikki marta qayta ishlamasligi uchun
+# Ikki nusxa bir vaqtda holatga yozib, bitta ogohlantirishni ikki marta yubormasligi uchun
 concurrency:
   group: telegram-bot
   cancel-in-progress: false
@@ -32,7 +35,7 @@ permissions:
   actions: write   # kesh/artifact zaxiralarini boshqarish uchun
 
 jobs:
-  poll:
+  alerts:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -93,7 +96,7 @@ jobs:
           mkdir -p bot_state && unzip -o /tmp/backup.zip -d bot_state
           test -s bot_state/state.enc
 
-      - name: Tugmalar va buyruqlarni qayta ishlash
+      - name: Narx ogohlantirishlari (faqat chiquvchi)
         id: bot
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -110,6 +113,11 @@ jobs:
         env:
           MIN_SEQ: ${{ steps.backup.outputs.min_seq }}
         run: |
+          if [ ! -f bot_state/state.enc.seq ]; then
+            # Holat yo'q va init so'ralmagan: saqlanadigan narsa yo'q.
+            echo "saved=false" >> "$GITHUB_OUTPUT"; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "saved=true" >> "$GITHUB_OUTPUT"
           seq=$(cat bot_state/state.enc.seq)
           echo "seq=$seq" >> "$GITHUB_OUTPUT"
           echo "padded=$(printf '%08d' "$seq")" >> "$GITHUB_OUTPUT"
@@ -128,7 +136,7 @@ jobs:
 
       - name: Portfel holatini saqlash (kesh)
         id: save
-        if: steps.bot.outcome == 'success' && steps.upload.outcome != 'failure'
+        if: steps.bot.outcome == 'success' && steps.seq.outputs.saved == 'true' && steps.upload.outcome != 'failure'
         uses: actions/cache/save@v5
         with:
           path: bot_state/state.enc

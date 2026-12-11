@@ -1,26 +1,22 @@
 #!/usr/bin/env python3
 """
-Telegram tugmalari va buyruqlarini qayta ishlovchi bot (GitHub Actions uchun).
-==============================================================================
-GitHub Actions doimiy ishlab turadigan server emas, shuning uchun bu skript
-har 10 daqiqada bir marta ishga tushadi (.github/workflows/telegram_bot.yml):
+Faqat CHIQUVCHI Telegram ogohlantirishlari (GitHub Actions uchun).
+=================================================================
+Shu bot tokenining kiruvchi yangilanishlarini boshqa xizmat (webhook) qabul qiladi,
+shuning uchun bu skript Telegram'dan HECH NARSA O'QIMAYDI va webhookka tegmaydi:
+getUpdates, setWebhook, deleteWebhook chaqiruvlari kod darajasida taqiqlangan
+(Telegram.call). Tugma va buyruqlar qabul qilinmaydi.
 
-1. Telegram'dan yangi xabarlarni oladi (getUpdates).
-2. «📥 TICKER olindi» tugmasi bosilsa, savdoni portfelga yozadi.
-3. «📤 TICKER sotildi» tugmasi yoki /sotildi buyrug'i bilan savdoni yopadi.
-4. Ochiq savdolar narxini tekshiradi va Stopni nolga surish, Maqsad yoki
-   Stop-Loss darajasiga yetganda bir martalik ogohlantirish yuboradi.
+Ishi: shifrlangan holatda (bot_state/state.enc, AES-256-GCM, kalit STATE_KEY) kuzatilayotgan
+ochiq pozitsiyalar bo'lsa, 5 daqiqalik yopilgan shamlar bo'yicha Stopni nolga surish,
+Maqsad yoki Stop-Loss darajasiga yetganda bir martalik ogohlantirish yuboradi
+(sendMessage). Ogohlantirish belgisi faqat yetkazilgandan keyin yoziladi.
 
-Holat (portfel) bot_state/state.enc faylida AES-256-GCM bilan shifrlangan holda
-saqlanadi (kalit: STATE_KEY GitHub Secret). Workflow bu papkani GitHub Actions
-keshi orqali bir ishga tushirishdan keyingisiga o'tkazadi. Eski ochiq
-bot_state/state.json birinchi ishga tushishda shifrlanadi va o'chiriladi.
-Kalit yo'q yoki holat buzilgan bo'lsa, bot hech narsani qayta ishlamaydi va
-holat ustidan yozmaydi (fail-closed).
-
-Buyruqlar: /portfel, /sotildi TICKER, /narx TICKER NARX, /yordam
+Holat yo'q va init so'ralmagan, zaxira ham yo'q bo'lsa: kuzatiladigan narsa yo'q, holat
+YARATILMAYDI (run yashil). Zaxira bor-u holat yo'q, buzilgan yoki eski nusxa bo'lsa: fail-closed.
+Kiruvchi qayta ishlash funksiyalari (handle_*) faqat kelajakda alohida bot tokeni uchun saqlangan
+va hozir chaqirilmaydi.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -44,6 +40,11 @@ LEGACY_STATE_PATH = os.getenv("BOT_STATE_PATH", "bot_state/state.json")
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
 }
+
+# Bu token boshqa xizmatning webhooki bilan ishlaydi: kiruvchi yangilanishlar o'qilmaydi.
+INBOUND_ENABLED = False
+FORBIDDEN_METHODS = {"setWebhook", "deleteWebhook"}  # hech qachon
+INBOUND_METHODS = {"getUpdates", "answerCallbackQuery", "editMessageReplyMarkup"}
 
 HELP_TEXT = (
     "<b>🤖 Bot buyruqlari</b>\n"
@@ -115,6 +116,10 @@ class Telegram:
         self.base = f"https://api.telegram.org/bot{token}"
 
     def call(self, method: str, **params) -> Optional[Dict]:
+        if method in FORBIDDEN_METHODS or (method in INBOUND_METHODS and not INBOUND_ENABLED):
+            # Mavjud webhook/xizmatni buzmaslik uchun: so'rov umuman yuborilmaydi.
+            print(f"Telegram {method} chaqiruvi taqiqlangan (faqat chiquvchi rejim).")
+            return None
         try:
             resp = requests.post(f"{self.base}/{method}", json=params, timeout=30)
             data = resp.json()
@@ -256,7 +261,8 @@ def fetch_prices(tickers: List[str]) -> Dict[str, float]:
 
 
 BAR_SECONDS = 300
-ALERT_NOTE = "\n<i>⚠️ Bu 5 daqiqalik sham asosidagi ogohlantirish (kechikishi mumkin), broker ijrosi emas.</i>"
+ALERT_NOTE = ("\n<i>⚠️ Bu 5 daqiqalik yopilgan sham asosidagi ogohlantirish (kechikishi mumkin), broker ijrosi emas. "
+              "Bot faqat xabar yuboradi, buyruq va tugmalarni qabul qilmaydi.</i>")
 
 
 def opened_epoch(pos: Dict) -> int:
@@ -324,7 +330,7 @@ def check_alerts(state: Dict, bars_by_ticker: Dict[str, List[tuple]], now: Optio
             when = datetime.fromtimestamp(ts, timezone.utc).strftime("%m-%d %H:%M UTC")
             if hit_stop:
                 note = " (shu shamda maqsad ham bor edi — konservativ: stop deb olindi)" if hit_target else ""
-                found.append(("stop", f"🛑 <b>{safe}</b> Stop-Loss darajasiga tushdi: past ${low:.2f} (stop ${pos['stop']:.2f}), sham {when}{note}.\nSotgan bo'lsangiz, tugmani bosing."))
+                found.append(("stop", f"🛑 <b>{safe}</b> Stop-Loss darajasiga tushdi: past ${low:.2f} (stop ${pos['stop']:.2f}), sham {when}{note}."))
                 done.add("stop")
                 break
             if hit_target and "target" not in done:
@@ -349,7 +355,7 @@ def deliver_alerts(tg, state: Dict, pending: List[Dict]) -> int:
             continue
         all_ok = True
         for lvl, text in item["alerts"]:
-            if tg.send(item["chat_id"], text, sell_keyboard(item["ticker"])):
+            if tg.send(item["chat_id"], text):
                 alerts = pos.setdefault("alerts", [])
                 if lvl not in alerts:
                     alerts.append(lvl)
@@ -515,31 +521,31 @@ def process_updates(tg: Telegram, state: Dict, updates: List[Dict], allowed: set
             print(f"Yangilanish {upd.get('update_id')} xatosi: {tg_send.redact(str(e))}")
 
 
+def state_exists(path: Optional[str] = None, legacy_path: Optional[str] = None) -> bool:
+    return os.path.exists(path or STATE_PATH) or os.path.exists(legacy_path or LEGACY_STATE_PATH)
+
+
 def run(no_prices: bool = False) -> int:
+    """Faqat chiquvchi: getUpdates yo'q. 0 = ok/kuzatiladigan narsa yo'q, 1 = token yo'q, 2 = holat xatosi."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
         print("TELEGRAM_BOT_TOKEN kiritilmagan.")
         return 1
     try:
         key = state_store.load_key()
-        state = load_state(key)
+        init = os.getenv("BOT_STATE_INIT", "").strip().lower() == "true"
+        min_seq = state_store.min_seq_from_env("BOT_STATE_MIN_SEQ")
+        if not state_exists() and not init and min_seq == 0:
+            # Holat hech qachon yaratilmagan: bu xato emas, lekin bo'sh holat jimgina YARATILMAYDI.
+            print("Bot holati yo'q (init qilinmagan, zaxira yo'q): kuzatiladigan pozitsiya yo'q, "
+                  "ogohlantirish yuborilmaydi, holat yaratilmadi.")
+            return 0
+        state = load_state(key, init=init, min_seq=min_seq)
     except state_store.StateError as e:
-        # Fail-closed: yangilanishlarni olmaymiz (ular Telegram'da kutib turadi) va holatga tegmaymiz.
         print(f"XATO: portfel holatini ochib bo'lmadi: {e}. Bot to'xtadi, holat o'zgartirilmadi.")
         return 2
     tg = Telegram(token)
-    allowed = allowed_chat_ids()
-
-    updates = tg.call(
-        "getUpdates",
-        offset=state.get("offset", 0),
-        timeout=0,
-        allowed_updates=["message", "callback_query"],
-    )
-    if updates is None:
-        return 1
-    print(f"Yangi yangilanishlar: {len(updates)}")
-    process_updates(tg, state, updates, allowed)
+    print("Rejim: faqat chiquvchi (Telegram yangilanishlari o'qilmaydi, webhookka tegilmaydi)")
 
     if state["positions"] and not no_prices:
         bars = {}
@@ -547,23 +553,22 @@ def run(no_prices: bool = False) -> int:
             b = fetch_bars(t, max(int(pos.get("last_bar_ts") or 0), opened_epoch(pos)))
             if b is not None:
                 bars[t] = b
+            else:
+                print(f"{t}: shamlar olinmadi, keyingi ishga tushishda qayta uriniladi")
         n = deliver_alerts(tg, state, check_alerts(state, bars))
         print(f"Narx ogohlantirishlari yuborildi: {n}")
 
-    # offset keyingi ishga tushirishda getUpdates ga beriladi va shu bilan
-    # qayta ishlangan yangilanishlar Telegram'da tasdiqlanadi. Holat saqlanmay
-    # qolsa, yangilanishlar qayta keladi (takroriy «olindi» e'tiborsiz qoldiriladi).
     try:
         save_state(state, key)
     except state_store.StateError as e:
         print(f"XATO: holatni saqlab bo'lmadi: {e}. Eski holat o'zgarmadi.")
         return 2
-    print(f"Ochiq savdolar: {len(state['positions'])}")
+    print(f"Kuzatilayotgan pozitsiyalar: {len(state['positions'])}")
     return 0
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Telegram tugmalari uchun bot")
+    parser = argparse.ArgumentParser(description="Faqat chiquvchi Telegram narx ogohlantirishlari")
     parser.add_argument("--no-prices", action="store_true", help="Narxlarni tekshirmaslik")
     args = parser.parse_args()
     sys.exit(run(no_prices=args.no_prices))
