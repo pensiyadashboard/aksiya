@@ -27,3 +27,25 @@ def test_small_demo_runs_and_renders(monkeypatch):
     assert all(r["legacy"]["n"] == r["last_close"]["n"] for r in rows if r["legacy"].get("n"))  # sun'iy ma'lumotda bo'shliq yo'q
     txt = bc.render(rows, ph, "demo", None)
     assert "Holm" in txt and "| demo |" in txt
+
+
+def test_block_bootstrap_basic_properties():
+    import numpy as np
+    rng = np.random.default_rng(0)
+    lo, hi, p, ac = bc.block_bootstrap(rng.normal(1.0, 1.0, 200))
+    assert lo < 1.0 < hi and lo > 0 and p < 0.01
+    lo2, hi2, p2, _ = bc.block_bootstrap(rng.normal(0.0, 1.0, 200))
+    assert lo2 < 0 < hi2 and p2 > 0.02
+    assert all(np.isnan(v) for v in bc.block_bootstrap([1.0, 2.0]))
+
+
+def test_block_bootstrap_wider_for_autocorrelated_series():
+    import numpy as np
+    rng = np.random.default_rng(1)
+    e = rng.normal(0, 1, 400)
+    ar = np.zeros(400)
+    for i in range(1, 400):
+        ar[i] = 0.8 * ar[i - 1] + e[i]
+    lo_b, hi_b, _, ac = bc.block_bootstrap(ar, block=20)
+    lo_1, hi_1, _, _ = bc.block_bootstrap(ar, block=1)
+    assert ac > 0.6 and (hi_b - lo_b) > 1.5 * (hi_1 - lo_1)

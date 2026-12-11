@@ -29,6 +29,29 @@ def p_one_sided(t: float) -> float:
     return 0.5 * math.erfc(t / math.sqrt(2))
 
 
+def block_bootstrap(x, reps: int = 2000, block: int = 0, seed: int = 7):
+    """Harakatlanuvchi blokli bootstrap (moving block): ketma-ket davrlar bog'liq bo'lishi mumkin (bozor rejimi),
+    oddiy t esa davrlarni mustaqil deb oladi. Blok uzunligi standart: ceil(n^(1/3)).
+    Qaytaradi: (o'rtacha uchun 95% oraliq past, yuqori, bir tomonlama p = P(o'rtacha <= 0) nol gipoteza ostida,
+    lag-1 avtokorrelyatsiya). p markazlashtirilgan taqsimotdan: o'rtacha nolga surilib, kuzatilgan qiymat bilan solishtiriladi."""
+    x = np.asarray(x, dtype=float)
+    x = x[np.isfinite(x)]
+    n = len(x)
+    if n < 8:
+        return float("nan"), float("nan"), float("nan"), float("nan")
+    b = block or max(2, int(math.ceil(n ** (1 / 3))))
+    rng = np.random.default_rng(seed)
+    k = int(math.ceil(n / b))
+    starts = rng.integers(0, n - b + 1, size=(reps, k))
+    idx = (starts[:, :, None] + np.arange(b)[None, None, :]).reshape(reps, -1)[:, :n]
+    means = x[idx].mean(axis=1)
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    m = x.mean()
+    p = float(((means - m) >= m).mean())  # nol atrofida markazlashtirilgan taqsimotda kuzatilgandan katta ulush
+    ac = float(np.corrcoef(x[:-1], x[1:])[0, 1]) if x[:-1].std() > 0 and x[1:].std() > 0 else float("nan")
+    return float(lo), float(hi), p, ac
+
+
 def holm(pvals: list) -> list:
     m = len(pvals)
     order = sorted(range(m), key=lambda i: pvals[i])
@@ -57,6 +80,8 @@ def one(p, sc, h, regime, mem, policy, phase=0, entry="cash"):
         r = rh.regime_adjust(r, p)
     s = hs.summarize(r, h)
     if s.get("n", 0):
+        lo, hi, pb, ac = block_bootstrap((r["ret"] - r["spy"]).values * 100)
+        s.update({"bb_lo": lo, "bb_hi": hi, "p_boot": pb, "ac1": ac})
         s["missing_periods"] = int((r["n_missing_exit"] > 0).sum())
         s["missing_picks"] = int(r["n_missing_exit"].sum())
         s["unfilled_periods"] = int((r["n_unfilled"] > 0).sum())
@@ -89,6 +114,13 @@ def run(p, pm, mem_map, with_mid=True):
         r["p"] = float("nan"); r["p_holm"] = float("nan")
     for k, i in enumerate(finite):
         main_rows[i]["p"] = pv[i]; main_rows[i]["p_holm"] = adj[k]
+    pb = [r["last_close"].get("p_boot", float("nan")) for r in main_rows]
+    fin_b = [i for i, v in enumerate(pb) if np.isfinite(v)]
+    adj_b = holm([pb[i] for i in fin_b])
+    for r in main_rows:
+        r["p_boot_holm"] = float("nan")
+    for k, i in enumerate(fin_b):
+        main_rows[i]["p_boot_holm"] = adj_b[k]
     return main_rows, phase_rows
 
 
@@ -106,6 +138,14 @@ def render(main_rows, phase_rows, sha, msha) -> str:
                  f"{f(b, 'mean_excess', '+.2f')}% | {f(w, 'mean_excess', '+.2f')}% | {f(a, 't_excess', '.2f')} | {f(b, 't_excess', '.2f')} | "
                  f"{f(w, 't_excess', '.2f')} | {b.get('missing_periods', '—')} | {b.get('missing_picks', '—')} | "
                  f"{r['p']:.4f} | {r['p_holm']:.4f} |")
+    L += ["", "## 1c. Blokli bootstrap (davrlar bog'liq bo'lishi mumkin; tuzatilgan baholash)", "",
+          "| Universe | Usul | Davrlar | Ortiqcha (davr) | 95% oraliq | Lag-1 avtokorr. | p (t, iid) | p (bootstrap) | p bootstrap (Holm) |",
+          "|---|---|---|---|---|---|---|---|---|"]
+    for r in main_rows:
+        b = r["last_close"]
+        L.append(f"| {r['universe']} | {r['method']} | {b.get('n', 0)} | {f(b, 'mean_excess', '+.2f')}% | "
+                 f"{f(b, 'bb_lo', '+.2f')}% … {f(b, 'bb_hi', '+.2f')}% | {f(b, 'ac1', '+.2f')} | {r['p']:.4f} | "
+                 f"{f(b, 'p_boot', '.4f')} | {r['p_boot_holm']:.4f} |")
     L += ["", "## 1b. Kirish qoidasi: ochilmagan aksiya o'rniga keyingisi (skip) va naqd (cash, tuzatilgan)", "",
           "| Universe | Usul | Ortiqcha skip | Ortiqcha cash | t skip | t cash | Ochilmagan davrlar | Ochilmagan aksiyalar |",
           "|---|---|---|---|---|---|---|---|"]
@@ -122,6 +162,7 @@ def render(main_rows, phase_rows, sha, msha) -> str:
     L += ["", "## Izoh", "",
           "- p — o'rtacha ortiqcha daromad > 0 uchun bir tomonlama p (normal yaqinlashuv, davrlar mustaqil deb olingan).",
           "- Holm — barcha qatorlar bitta oila sifatida; p (Holm) < 0.05 bo'lmasa, natijani 'tasodif emas' deb bo'lmaydi.",
+          "- Blokli bootstrap — ketma-ket davrlar bloklari bilan qayta tanlash (blok = ceil(n^(1/3)), 2000 marta, seed 7); oraliq 0 ni o'z ichiga olsa, ustunlik isbotlanmagan.",
           "- 'worst' — chiqish narxi yo'q aksiya −100% deb olingan pastki chegara; haqiqiy natija 'yangi' va 'worst' orasida bo'lishi mumkin.",
           "- Delist bo'lganlarning narxi bepul ma'lumotda umuman yo'q (E0), shuning uchun ular tanlovga ham kirmaydi: bu tuzatma faqat ma'lumotda BOR aksiyalar uchun.",
           "- auto_adjust narxlari: eski narxlar keyingi dividendlar bilan pasaytirilgan; $10 narx va $20M hajm filtri o'tmishda biroz boshqa aksiyalarni tanlashi mumkin (kichik look-ahead, tuzatilmagan)."]
