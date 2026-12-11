@@ -1,0 +1,24 @@
+name: diag universe (vaqtinchalik)
+on:
+  push:
+    branches: [fix/universe-ndx]
+    paths: ['.github/workflows/diag_universe.yml']
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.12'}
+      - run: pip install -r requirements.txt
+      - run: |
+          python - <<'PY'
+          import io, requests, pandas as pd, scanner
+          for name, url in (("NDX","https://en.wikipedia.org/wiki/Nasdaq-100"),("SP500","https://en.wikipedia.org/wiki/List_of_S%26P_500_companies")):
+              r = requests.get(url, headers=scanner.HTTP_HEADERS, timeout=20)
+              print(name, r.status_code, len(r.text))
+              for i, t in enumerate(pd.read_html(io.StringIO(r.text))):
+                  print(" table", i, t.shape, [str(c)[:40] for c in t.columns][:8])
+          PY
