@@ -93,6 +93,13 @@ NEUTRAL_FUND_SCORE = 50
 # Pasayish bozorida beriladigan maksimal tavsiyalar soni.
 BEAR_MARKET_MAX_PICKS = 3
 
+# Ball tizimi: "v1" (eski, 60% texnik + 40% fundamental) yoki "v2" (silliq texnik ball,
+# fundamental — filtr + hisobot/prognoz katalizatori). Backtest ikkalasini solishtiradi.
+SCORING_MODE = os.getenv("SCORING", "v1").strip().lower()
+V2_MIN_SCORE = float(os.getenv("V2_MIN_SCORE", "60"))
+# Bu sohalarda qarz tabiiy ravishda yuqori, shuning uchun qarz filtri qo'llanmaydi.
+HIGH_DEBT_SECTORS = {"Financial Services", "Financials", "Real Estate", "Utilities"}
+
 
 @dataclass
 class FundamentalMetrics:
@@ -105,6 +112,9 @@ class FundamentalMetrics:
     days_to_earnings: Optional[int] = None
     earnings_risk_15d: bool = False
     live_price: Optional[float] = None
+    raw_sector: str = ""
+    eps_surprise_pct: Optional[float] = None  # oxirgi hisobot: kutilgandan farq, %
+    eps_revisions_net: Optional[int] = None  # 30 kunda prognozni oshirgan - tushirgan tahlilchilar
 
 
 @dataclass
@@ -146,6 +156,7 @@ class CandidateResult:
     earnings_known: bool = True
     fund_ok: bool = True
     size_note: str = ""
+    catalyst_note: str = ""
 
 
 def _extract_wiki_tickers(url: str, min_rows: int) -> Dict[str, str]:
@@ -391,6 +402,155 @@ def score_fundamentals(fund: FundamentalMetrics) -> Tuple[int, bool]:
     return score, True
 
 
+def _ramp(x, lo: float, hi: float):
+    """lo da 0, hi da 1, oralig'ida chiziqli (lo > hi bo'lsa teskari)."""
+    return np.clip((np.asarray(x, dtype=float) - lo) / (hi - lo), 0.0, 1.0)
+
+
+def _tent(x, zero_lo: float, peak_lo: float, peak_hi: float, zero_hi: float):
+    """peak_lo..peak_hi oralig'ida 1, zero_lo va zero_hi da 0, orasida chiziqli."""
+    x = np.asarray(x, dtype=float)
+    up = _ramp(x, zero_lo, peak_lo)
+    down = _ramp(x, zero_hi, peak_hi)
+    return np.where(np.isnan(x), 0.0, np.minimum(up, down))
+
+
+def technical_score_v2_series(ind: pd.DataFrame, rs: pd.Series, dist52: pd.Series) -> pd.Series:
+    """v2 texnik ball (0..100), har kun uchun. Zinapoya o'rniga silliq ballar.
+
+    Trend 20 · 6 oylik momentum 15 · RS vs SPY 15 · EMA20 ga qaytish 15 · RSI 10 ·
+    sokin pullback 10 · qaytish tasdig'i 10 · 52 haftalik maksimum 5.
+    """
+    close = ind["Close"].astype(float)
+    high = ind["High"].astype(float)
+    low = ind["Low"].astype(float)
+    open_p = ind["Open"].astype(float)
+    ema20 = ind["EMA20"].astype(float)
+    ema50 = ind["EMA50"].astype(float)
+    sma200 = ind["SMA200"].astype(float)
+    vol_ma = ind["VolMA20"].astype(float)
+    vol = ind["Volume"].astype(float)
+
+    # Trend (20): SMA200 dan yuqori, EMA20 > EMA50, EMA50 10 kunda o'smoqda
+    trend = (
+        8.0 * (sma200.notna() & (close > sma200)).to_numpy()
+        + 6.0 * (ema20 > ema50).to_numpy()
+        + 6.0 * (ema50 > ema50.shift(10)).to_numpy()
+    )
+
+    # 6 oylik momentum (15): oxirgi 5 kunsiz, 0% -> 0, +30% -> to'liq
+    ret126 = (close.shift(5) / close.shift(126) - 1.0) * 100.0
+    mom = 15.0 * _ramp(ret126.fillna(0.0), 0.0, 30.0)
+
+    # RS vs SPY (15): -3% -> 0, +8% -> to'liq
+    rs_pts = 15.0 * _ramp(rs.astype(float).fillna(0.0), -3.0, 8.0)
+
+    # EMA20 ga yaqinlik (15): 0..+2% eng yaxshi, -4% va +7% da 0
+    dist = ((close - ema20) / ema20 * 100.0).where(ema20 > 0)
+    prox = 15.0 * _tent(dist, -4.0, 0.0, 2.0, 7.0)
+
+    # RSI (10): 45..55 eng yaxshi, 35 va 68 da 0
+    rsi_pts = 10.0 * _tent(ind["RSI14"].astype(float), 35.0, 45.0, 55.0, 68.0)
+
+    # Sokin pullback (10): oxirgi 3 kun hajmi o'rtachadan past (5) va EMA50 ustida turdi (5)
+    vol3 = vol.rolling(3).mean() / vol_ma.replace(0, np.nan)
+    quiet = 5.0 * _ramp(vol3.fillna(1.2), 1.2, 0.7)
+    held = 5.0 * (low.rolling(3).min() > ema50).to_numpy()
+
+    # Qaytish tasdig'i (10): yopilish kechagi maksimumdan yuqori (10),
+    # aks holda yashil sham va kunning yuqori yarmida yopilish (5)
+    rng = (high - low).replace(0, np.nan)
+    upper_half = ((close - low) / rng >= 0.5).fillna(False)
+    trigger = np.where(close > high.shift(1), 10.0, np.where((close > open_p) & upper_half, 5.0, 0.0))
+
+    # 52 haftalik maksimum (5): -20% -> 0, -5% -> to'liq
+    d52 = 5.0 * _ramp(dist52.astype(float).fillna(-100.0), -20.0, -5.0)
+
+    total = trend + mom + rs_pts + prox + rsi_pts + quiet + held + trigger + d52
+    return pd.Series(np.round(total, 1), index=ind.index, dtype=float)
+
+
+def dist_52w_series(ind: pd.DataFrame) -> pd.Series:
+    high252 = ind["High"].astype(float).rolling(252, min_periods=60).max()
+    return ((ind["Close"].astype(float) - high252) / high252 * 100.0).round(1)
+
+
+def technical_score_v2_last(df: pd.DataFrame, spy_df: Optional[pd.DataFrame]) -> int:
+    """Jonli skriner uchun: oxirgi kunning v2 texnik bali."""
+    ind = compute_indicators(df)
+    rs = rolling_rs_vs_spy(ind, spy_df)
+    return int(round(float(technical_score_v2_series(ind, rs, dist_52w_series(ind)).iloc[-1])))
+
+
+def fundamental_filter_v2(fund: FundamentalMetrics) -> str:
+    """v2: fundamental ball o'rniga zaif kompaniyalarni chiqaradi. Bo'sh satr = o'tdi."""
+    if not fund.data_ok:
+        return ""
+    losing = fund.roe_pct is not None and fund.roe_pct < 0 and (fund.pe_ratio is None or fund.pe_ratio <= 0)
+    if losing:
+        return "zarar ko'rmoqda"
+    if fund.revenue_growth_pct is not None and fund.revenue_growth_pct < -5.0:
+        return f"daromad tushmoqda ({fund.revenue_growth_pct:+.0f}%)"
+    if (
+        fund.debt_to_equity is not None
+        and fund.debt_to_equity > 3.0
+        and fund.raw_sector not in HIGH_DEBT_SECTORS
+    ):
+        return f"qarz juda yuqori (D/E {fund.debt_to_equity:.1f})"
+    return ""
+
+
+def catalyst_bonus_v2(fund: FundamentalMetrics) -> Tuple[int, str]:
+    """Hisobot surprise va tahlilchilar prognozi bo'yicha -5..+10 bonus."""
+    bonus = 0
+    notes: List[str] = []
+    if fund.eps_surprise_pct is not None:
+        if fund.eps_surprise_pct >= 5.0:
+            bonus += 5
+            notes.append(f"hisobot kutilgandan {fund.eps_surprise_pct:+.0f}%")
+        elif fund.eps_surprise_pct <= -5.0:
+            bonus -= 3
+            notes.append(f"hisobot kutilgandan {fund.eps_surprise_pct:+.0f}%")
+    if fund.eps_revisions_net is not None and fund.eps_revisions_net != 0:
+        if fund.eps_revisions_net > 0:
+            bonus += 5
+            notes.append(f"prognoz oshirildi (+{fund.eps_revisions_net})")
+        else:
+            bonus -= 2
+            notes.append(f"prognoz tushirildi ({fund.eps_revisions_net})")
+    return max(-5, min(10, bonus)), ", ".join(notes)
+
+
+def fetch_catalysts(ticker: str, fund: FundamentalMetrics) -> None:
+    """Oxirgi hisobot surprise va 30 kunlik prognoz o'zgarishini qo'shadi (xato bo'lsa jim)."""
+    import yfinance as yf
+
+    tk = yf.Ticker(ticker)
+    try:
+        hist = tk.earnings_history
+        if isinstance(hist, pd.DataFrame) and not hist.empty and "surprisePercent" in hist.columns:
+            last = hist.sort_index().iloc[-1]
+            sp = last.get("surprisePercent")
+            if sp is not None and pd.notna(sp):
+                # Yahoo kasr (0.05) ko'rinishida beradi
+                fund.eps_surprise_pct = float(sp) * 100.0 if abs(float(sp)) < 5 else float(sp)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        rev = tk.eps_revisions
+        if isinstance(rev, pd.DataFrame) and not rev.empty:
+            net = 0
+            for period in ("0q", "+1q"):
+                if period in rev.index:
+                    row = rev.loc[period]
+                    up = row.get("upLast30days")
+                    down = row.get("downLast30days")
+                    net += int(up if pd.notna(up) else 0) - int(down if pd.notna(down) else 0)
+            fund.eps_revisions_net = net
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def rolling_rs_vs_spy(df: pd.DataFrame, spy_df: Optional[pd.DataFrame]) -> pd.Series:
     """Har bir kun uchun RS vs SPY (compute_relative_strength bilan bir xil formula).
 
@@ -423,6 +583,9 @@ def quick_backtest(
         commission_pct = BT_COMMISSION_PCT
     ind = compute_indicators(df)
     rs_series = rolling_rs_vs_spy(ind, spy_df)
+    v2_scores = (
+        technical_score_v2_series(ind, rs_series, dist_52w_series(ind)) if SCORING_MODE == "v2" else None
+    )
     r_results: List[float] = []
     i = 200
     n = len(ind)
@@ -432,7 +595,11 @@ def quick_backtest(
         high252 = float(row["High252"]) if pd.notna(row["High252"]) else float(row["Close"])
         dist52 = ((float(row["Close"]) - high252) / high252) * 100.0 if high252 > 0 else 0.0
         rs_i = float(rs_series.iloc[i])
-        if score_technical(row, rs_vs_spy=rs_i, dist_52w=dist52) >= 75 and atr > 0:
+        if v2_scores is not None:
+            day_score = float(v2_scores.iloc[i])
+        else:
+            day_score = score_technical(row, rs_vs_spy=rs_i, dist_52w=dist52)
+        if day_score >= 75 and atr > 0:
             entry = float(row["Close"])
             sl = entry - 1.5 * atr
             be_trigger = entry + 1.5 * atr
@@ -597,6 +764,7 @@ def fetch_fundamental(ticker: str) -> FundamentalMetrics:
         live_p = info.get("currentPrice") or info.get("regularMarketPrice")
         return FundamentalMetrics(
             data_ok=bool(info),
+            raw_sector=raw_sector,
             sector=sector,
             pe_ratio=float(pe) if pe is not None else None,
             revenue_growth_pct=float(rev_g) * 100.0 if rev_g is not None else None,
@@ -666,10 +834,21 @@ def build_candidate(
     f_score, has_fund = score_fundamentals(fund)
     # Fundamental ma'lumot bo'lmasa neytral ball olamiz, aks holda bunday aksiyalar
     # faqat texnik ball bilan boshqalardan yuqoriga chiqib ketadi.
-    total_score = int(round(0.60 * t_score + 0.40 * (f_score if has_fund else NEUTRAL_FUND_SCORE)))
+    catalyst_note = ""
+    fund_flag = ""
+    if SCORING_MODE == "v2":
+        # v2: fundamental — vazn emas, filtr; ustiga hisobot/prognoz katalizatori.
+        fund_flag = fundamental_filter_v2(fund)
+        bonus, catalyst_note = catalyst_bonus_v2(fund)
+        total_score = int(max(0, min(100, t_score + bonus)))
+    else:
+        total_score = int(round(0.60 * t_score + 0.40 * (f_score if has_fund else NEUTRAL_FUND_SCORE)))
 
     if fund.earnings_risk_15d:
         signal = "EARNINGS XATARI"
+    elif fund_flag:
+        signal = "FUNDAMENTAL ZAIF"
+        catalyst_note = fund_flag
     elif total_score >= 76 and t_score >= 68:
         signal = "KUCHLI KIRISH"
     elif total_score >= 60:
@@ -744,6 +923,7 @@ def build_candidate(
         entry_price=round(entry, 2),
         earnings_known=fund.days_to_earnings is not None,
         fund_ok=fund.data_ok,
+        catalyst_note=catalyst_note,
     )
 
 
@@ -899,7 +1079,7 @@ def build_telegram_messages(
 
     blocks: List[str] = []
     for idx, r in enumerate(top_results, start=1):
-        if r.signal == "EARNINGS XATARI":
+        if r.signal in ("EARNINGS XATARI", "FUNDAMENTAL ZAIF"):
             badge = "🔴"
         elif r.quality_tier == "SARA":
             badge = "🟢"
@@ -937,6 +1117,7 @@ def build_telegram_messages(
             + "\n"
             f"📊 P/E: {pe_s} · Daromad: {rev_s} · Bozordan kuchi: {rs_s}\n"
             f"📈 Tarix: <b>{r.bt_win_rate:.0f}%</b> (PF {r.bt_profit_factor:.2f}, {r.bt_trades} savdo) · Hisobot: {safe_earn}\n"
+            + (f"⚡ {html.escape(r.catalyst_note)}\n" if r.catalyst_note else "")
             + (f"🤖 <i>AI tahlil:</i> {html.escape(r.ai_summary)}\n" if r.ai_summary else "")
             + f"🔗 <a href=\"{tv_url}\">Grafik ↗</a> · <a href=\"{yf_url}\">Yahoo ↗</a>"
         )
@@ -1058,7 +1239,7 @@ def select_diversified_top(
 
     strict = [
         c for c in candidates
-        if c.signal != "EARNINGS XATARI"
+        if c.signal not in ("EARNINGS XATARI", "FUNDAMENTAL ZAIF")
         and c.earnings_known  # hisobot sanasi noma'lum bo'lsa, "sara" deb hisoblanmaydi
         and (c.rev_growth_pct is None or c.rev_growth_pct > 0.0)
         and c.rs_vs_spy_pct >= -2.0
@@ -1071,7 +1252,7 @@ def select_diversified_top(
     backup = [
         c for c in candidates
         if c not in strict
-        and c.signal != "EARNINGS XATARI"
+        and c.signal not in ("EARNINGS XATARI", "FUNDAMENTAL ZAIF")
         and c.total_score >= 60  # "KUTISH" signalidagi aksiyalar tavsiya qilinmaydi
         and (c.rev_growth_pct is None or c.rev_growth_pct >= 0.0)
         and c.bt_profit_factor >= 1.0
@@ -1100,7 +1281,7 @@ def select_diversified_top(
             sector_counts[sec] = sector_counts.get(sec, 0) + 1
 
     if not selected and candidates and not bear_market:
-        safe = [c for c in candidates if c.signal != "EARNINGS XATARI" and c.total_score >= 60]
+        safe = [c for c in candidates if c.signal not in ("EARNINGS XATARI", "FUNDAMENTAL ZAIF") and c.total_score >= 60]
         fallback = sorted(safe, key=lambda r: (r.total_score, r.bt_profit_factor), reverse=True)[: min(5, limit)]
         for c in fallback:
             c.quality_tier = "ZAXIRA"
@@ -1194,7 +1375,7 @@ def run_pipeline(
 
     market_code, size_mult, market_line = assess_market_regime(price_map)
     spy_ret20, spy_ret60 = compute_spy_returns(price_map)
-    print(f"Bozor holati: {market_code} (hajm koeffitsienti: {size_mult:.2f}, SPY 20k: {spy_ret20:+.1f}%)")
+    print(f"Bozor holati: {market_code} (hajm koeffitsienti: {size_mult:.2f}, SPY 20k: {spy_ret20:+.1f}%), ball tizimi: {SCORING_MODE}")
 
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_ids = resolve_target_chat_ids()
@@ -1216,9 +1397,14 @@ def run_pipeline(
         ind = compute_indicators(df)
         last = ind.iloc[-1]
         rs_vs_spy, dist_52w = compute_relative_strength(df, spy_ret20, spy_ret60)
-        t_score = score_technical(last, rs_vs_spy=rs_vs_spy, dist_52w=dist_52w)
+        if SCORING_MODE == "v2":
+            t_score = technical_score_v2_last(df, price_map.get("SPY"))
+        else:
+            t_score = score_technical(last, rs_vs_spy=rs_vs_spy, dist_52w=dist_52w)
         wr, pf, cnt = quick_backtest(df, price_map.get("SPY"))
         fund = demo_funds.get(single, FundamentalMetrics()) if demo else fetch_fundamental(single)
+        if SCORING_MODE == "v2" and not demo:
+            fetch_catalysts(single, fund)
         res = build_candidate(single, df, t_score, rs_vs_spy, dist_52w, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
         if pf < 1.2 or wr < 45.0 or cnt < 5:
             res.quality_tier = "ZAXIRA"
@@ -1241,8 +1427,13 @@ def run_pipeline(
             rs_vs_spy, dist_52w = compute_relative_strength(df, spy_ret20, spy_ret60)
             if dist_52w < -25.0:
                 continue
-            t_score = score_technical(last, rs_vs_spy=rs_vs_spy, dist_52w=dist_52w)
-            if t_score >= 60:
+            if SCORING_MODE == "v2":
+                t_score = technical_score_v2_last(df, price_map.get("SPY"))
+                min_tech = V2_MIN_SCORE
+            else:
+                t_score = score_technical(last, rs_vs_spy=rs_vs_spy, dist_52w=dist_52w)
+                min_tech = 60
+            if t_score >= min_tech:
                 tech_candidates.append((t, df, t_score, rs_vs_spy, dist_52w, last))
 
         tech_candidates.sort(
@@ -1256,6 +1447,8 @@ def run_pipeline(
         for t, df, t_score, rs_vs_spy, dist_52w, last in shortlist:
             wr, pf, cnt = quick_backtest(df, price_map.get("SPY"))
             fund = demo_funds[t] if demo else fetch_fundamental(t)
+            if SCORING_MODE == "v2" and not demo and not fund.earnings_risk_15d:
+                fetch_catalysts(t, fund)
             evaluated.append(
                 build_candidate(t, df, t_score, rs_vs_spy, dist_52w, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
             )

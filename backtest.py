@@ -112,6 +112,7 @@ class Panel:
     atr: np.ndarray
     ema20: np.ndarray
     score: np.ndarray
+    score_v2: np.ndarray
     rs: np.ndarray
     eligible: np.ndarray  # narx/hajm/52w filtridan o'tganmi (ballsiz)
     regime_mult: np.ndarray  # har kun uchun bozor holati koeffitsienti
@@ -153,7 +154,7 @@ def build_panel(price_map: Dict[str, pd.DataFrame]) -> Panel:
     def empty() -> np.ndarray:
         return np.full((len(dates), len(tickers)), np.nan)
 
-    o, h, l, c, atr, ema20, score, rs_arr = (empty() for _ in range(8))
+    o, h, l, c, atr, ema20, score, score2, rs_arr = (empty() for _ in range(9))
     elig = np.zeros((len(dates), len(tickers)), dtype=bool)
 
     for j, t in enumerate(tickers):
@@ -162,6 +163,7 @@ def build_panel(price_map: Dict[str, pd.DataFrame]) -> Panel:
         high252 = ind["High"].astype(float).rolling(252, min_periods=60).max()
         dist52 = ((ind["Close"] - high252) / high252 * 100.0).round(1)
         sc = technical_score_series(ind, rs.fillna(0.0), dist52.fillna(0.0))
+        sc2 = scanner.technical_score_v2_series(ind, rs.fillna(0.0), dist52)
         ok = (
             (ind["Close"] >= 10.0)
             & (ind["VolMA20"].fillna(0.0) >= 1_000_000)
@@ -172,7 +174,7 @@ def build_panel(price_map: Dict[str, pd.DataFrame]) -> Panel:
         frame = pd.DataFrame(
             {
                 "o": ind["Open"], "h": ind["High"], "l": ind["Low"], "c": ind["Close"],
-                "atr": ind["ATR14"], "ema20": ind["EMA20"], "score": sc, "rs": rs, "ok": ok,
+                "atr": ind["ATR14"], "ema20": ind["EMA20"], "score": sc, "score2": sc2, "rs": rs, "ok": ok,
             }
         ).reindex(dates)
         o[:, j] = frame["o"].to_numpy(float)
@@ -182,11 +184,12 @@ def build_panel(price_map: Dict[str, pd.DataFrame]) -> Panel:
         atr[:, j] = frame["atr"].to_numpy(float)
         ema20[:, j] = frame["ema20"].to_numpy(float)
         score[:, j] = frame["score"].to_numpy(float)
+        score2[:, j] = frame["score2"].to_numpy(float)
         rs_arr[:, j] = frame["rs"].to_numpy(float)
         elig[:, j] = frame["ok"].fillna(False).to_numpy(bool)
 
     mult, bear = regime_series(price_map, dates)
-    return Panel(dates, tickers, o, h, l, c, atr, ema20, score, rs_arr, elig, mult, bear, spy_close.to_numpy(float))
+    return Panel(dates, tickers, o, h, l, c, atr, ema20, score, score2, rs_arr, elig, mult, bear, spy_close.to_numpy(float))
 
 
 # --------------------------------------------------------------------------- #
@@ -208,6 +211,7 @@ class Params:
     commission_pct: float = 0.001
     signal_weekdays: Tuple[int, ...] = (0, 2)  # Dushanba, Chorshanba
     warmup_days: int = 260
+    scoring: str = "v1"  # "v1" yoki "v2" (scanner.SCORING_MODE ga mos)
 
 
 @dataclass
@@ -346,7 +350,7 @@ def simulate(panel: Panel, p: Params) -> Result:
             if dates[i].weekday() in p.signal_weekdays and i > 0:
                 k = i - 1
                 held = {pos.j for pos in positions} | {od.j for od in pending}
-                sc = panel.score[k]
+                sc = panel.score_v2[k] if p.scoring == "v2" else panel.score[k]
                 mask = panel.eligible[k] & (sc >= p.min_score)
                 cand = [j for j in np.flatnonzero(mask) if j not in held]
                 cand.sort(key=lambda j: (sc[j], panel.rs[k, j]), reverse=True)
@@ -422,7 +426,7 @@ def format_report(res: Result, universe_label: str) -> str:
     start, end = res.equity.index[0].date(), res.equity.index[-1].date()
     lines = [
         f"BACKTEST: {universe_label}, {start} — {end}",
-        f"Qoidalar: ball >= {p.min_score:.0f}, TOP {p.top_n}, stop {p.stop_atr}ATR, maqsad {p.target_atr}ATR, "
+        f"Ball tizimi: {p.scoring} | Qoidalar: ball >= {p.min_score:.0f}, TOP {p.top_n}, stop {p.stop_atr}ATR, maqsad {p.target_atr}ATR, "
         f"{p.max_hold_days} kun, risk {p.risk_pct * 100:.1f}%/savdo, portfel riski {p.max_portfolio_risk_pct * 100:.0f}%",
         "",
         f"Savdolar: {t['count']} | Yutuq: {t['win_rate']:.1f}% | PF: {t['pf']:.2f} | O'rtacha: {t['avg_r']:+.2f}R | "
@@ -451,8 +455,23 @@ def format_report(res: Result, universe_label: str) -> str:
     return "\n".join(lines)
 
 
+def compare_report(panel: Panel, base: Params, v1_min: float, v2_min: float) -> str:
+    """v1 va v2 ball tizimlarini bir xil qoidalarda yonma-yon solishtiradi."""
+    rows = ["Tizim | ball>= | savdo | yutuq% |   PF  | o'rt.R | yillik% | max pasayish% | Sharpe"]
+    for name, mn in (("v1", v1_min), ("v2", v2_min)):
+        prm = Params(**{**base.__dict__, "scoring": name, "min_score": mn})
+        res = simulate(panel, prm)
+        s, t = curve_stats(res.equity), trade_stats(res.trades)
+        rows.append(
+            f"{name:5s} | {mn:6.0f} | {t['count']:5d} | {t['win_rate']:6.1f} | {t['pf']:5.2f} | {t['avg_r']:+6.2f} | "
+            f"{s['cagr']:+7.1f} | {s['max_dd']:13.1f} | {s['sharpe']:5.2f}"
+        )
+    rows.append("v2 faqat yillik daromad VA max pasayish yoki Sharpe bo'yicha ham yaxshi bo'lsa, uni yoqing (SCORING=v2).")
+    return "\n".join(rows)
+
+
 def grid_report(panel: Panel, base: Params, scores: List[float]) -> str:
-    rows = ["MIN_SCORE | savdo | yutuq% |   PF  | yillik% | max pasayish%"]
+    rows = [f"[{base.scoring}] MIN_SCORE | savdo | yutuq% |   PF  | yillik% | max pasayish%"]
     for sc in scores:
         prm = Params(**{**base.__dict__, "min_score": sc})
         res = simulate(panel, prm)
@@ -526,6 +545,8 @@ def main() -> None:
     ap.add_argument("--max-portfolio-risk", type=float, default=float(os.getenv("MAX_PORTFOLIO_RISK_PCT", "6")))
     ap.add_argument("--commission-pct", type=float, default=float(os.getenv("BT_COMMISSION_PCT", "0.1")))
     ap.add_argument("--grid", action="store_true", help="MIN_SCORE 60..80 ni solishtirish")
+    ap.add_argument("--scoring", default=os.getenv("SCORING", "v1"), choices=["v1", "v2"])
+    ap.add_argument("--compare", action="store_true", help="v1 va v2 ball tizimlarini solishtirish")
     ap.add_argument("--telegram", action="store_true", help="Natijani Telegram'ga yuborish")
     ap.add_argument("--out", default="backtest_natija", help="Natija papkasi")
     args = ap.parse_args()
@@ -544,10 +565,13 @@ def main() -> None:
         min_score=args.min_score,
         top_n=args.top_n,
         commission_pct=args.commission_pct / 100.0,
+        scoring=args.scoring,
     )
     panel = build_panel(price_map)
     res = simulate(panel, params)
     report = format_report(res, label)
+    if args.compare:
+        report += "\n\nv1 va v2 SOLISHTIRISH:\n" + compare_report(panel, params, 60.0, scanner.V2_MIN_SCORE)
     if args.grid:
         report += "\n\n" + grid_report(panel, params, [60, 65, 70, 75, 80])
     print(report)

@@ -37,6 +37,10 @@ on:
         description: 'Barcha tavsiyalar bo''yicha jami risk chegarasi (%)'
         required: false
         default: '6'
+      scoring:
+        description: 'Ball tizimi: v1 (eski) yoki v2 (yangi, backtest bilan tekshiring)'
+        required: false
+        default: 'v1'
 
 # Workflow faqat o'qiydi; "actions: write" pastdagi cron'ni faol saqlash qadami uchun.
 permissions:
@@ -75,6 +79,7 @@ jobs:
           SECTOR_FILTER: ${{ github.event.inputs.sector_filter || 'all' }}
           TOP_N: ${{ github.event.inputs.top_n || '10' }}
           MAX_PORTFOLIO_RISK_PCT: ${{ github.event.inputs.max_portfolio_risk || '6' }}
+          SCORING: ${{ github.event.inputs.scoring || vars.SCORING || 'v1' }}
         run: python -u scanner.py
 
       # Public repoda 60 kun commit bo'lmasa GitHub jadvalli (cron) workflow'larni

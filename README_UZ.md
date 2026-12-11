@@ -53,6 +53,7 @@ Ushbu loyiha GitHub Actions serverlarida **mutlaqo bepul** ishlaydi:
 | `target_chat_id` | bo'sh | Natijani boshqa Telegram chat/guruhga yuborish. Bo'sh bo'lsa `TELEGRAM_CHAT_ID` ishlatiladi. |
 | `check_ticker` | bo'sh | Faqat bitta aksiyani tekshirish, masalan `NVDA`. |
 | `top_n` | `10` | Nechta aksiya tavsiya qilinadi. |
+| `scoring` | `v1` | Ball tizimi. `v2` — yangi texnik ball va fundamental filtr (pastga qarang). |
 | `max_portfolio_risk` | `6` | Barcha tavsiyalarni olsangiz jami risk necha foizdan oshmasin. Jami pozitsiya ham kapitaldan oshmaydi; limitga sig'maganlar "faqat kuzatuv" (0 dona) bo'ladi. |
 
 ### Bozor (`universe`)
@@ -88,6 +89,15 @@ Har bir nomzod uchun so'nggi ~18 oylik tarix bo'yicha xuddi shu texnik signal si
 - **Komissiya va sirpanish** kirishda ham, chiqishda ham ayiriladi. Standart: har bir tomonga 0.1%. O'zgartirish uchun workflow'dagi `env` bo'limiga `BT_COMMISSION_PCT: '0.05'` kabi qator qo'shing.
 
 Natijada **Win rate** (yutuqli savdolar foizi) va **Profit factor** (jami foyda / jami zarar) hisobotda ko'rsatiladi.
+
+---
+
+## Ball tizimlari: v1 va v2
+
+- **v1** (standart): texnik ball 60% + fundamental ball 40% (P/E, daromad o'sishi, qarz, ROE).
+- **v2**: texnik ball silliq hisoblanadi (zinapoya yo'q) va qo'shimcha ravishda 6 oylik momentum, sokin (kam hajmli) pullback, qaytish tasdig'i (yopilish kechagi maksimumdan yuqori) va EMA50 o'sishini hisobga oladi. Fundamental endi vazn emas, **filtr**: zarar ko'rayotgan, daromadi 5% dan ko'p tushgan yoki qarzi juda yuqori (banklar/ko'chmas mulk/kommunaldan tashqari) kompaniyalar chiqariladi. Ustiga oxirgi hisobot kutilgandan yaxshi chiqqani va tahlilchilar prognozni oshirgani uchun +10 gacha bonus (⚡ qatorida ko'rinadi).
+
+Backtest workflow har doim v1 va v2 ni yonma-yon solishtiradi. v2 yaxshiroq chiqsa, uni doimiy yoqish uchun: **Settings → Secrets and variables → Actions → Variables** bo'limida `SCORING` = `v2` o'zgaruvchisini qo'shing (jadvalli ishga tushishlar ham shuni ishlatadi).
 
 ---
 

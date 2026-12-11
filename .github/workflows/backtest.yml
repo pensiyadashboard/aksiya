@@ -48,7 +48,7 @@ jobs:
         run: |
           extra=""
           if [ "${{ github.event.inputs.grid }}" = "true" ]; then extra="--grid"; fi
-          python -u backtest.py --telegram $extra
+          python -u backtest.py --telegram --compare $extra
       - name: Natijalarni saqlash
         if: always()
         uses: actions/upload-artifact@v6
