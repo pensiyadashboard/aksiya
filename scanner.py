@@ -1552,6 +1552,16 @@ def run_pipeline(
             extra_lines.append(
                 f"⚠️ {missing_fund}/{len(evaluated)} ta aksiyada fundamental va hisobot sanasi olinmadi — ehtiyot bo'ling."
             )
+        if SCORING_MODE == "v5" and evaluated and not top_results:
+            from collections import Counter
+            counts = Counter(reason for c in evaluated for reason in c.decision_reason.split("; ") if c.signal != "KUCHLI KIRISH" and reason)
+            extra_lines.append("\n<b>Rad etilish sabablari (bir aksiyada bir nechta sabab bo‘lishi mumkin):</b>")
+            for reason, count in counts.most_common():
+                extra_lines.append(f"• {html.escape(reason)}: {count}/{len(evaluated)}")
+            extra_lines.append("\n<b>Kuzatuv ro‘yxati — xarid signali emas:</b>")
+            for c in sorted(evaluated, key=lambda c: c.total_score, reverse=True)[:5]:
+                extra_lines.append(f"• {html.escape(c.ticker)}: jami {c.total_score}, texnik {c.tech_score}, fundamental {c.fund_score}, PF {c.bt_profit_factor:.2f}, yutuq {c.bt_win_rate:.1f}%")
+            extra_lines.append("Shariat filtri: " + ("faol" if os.getenv("HALAL_REQUIRED", "false").lower() == "true" else "o‘chirilgan"))
         if extra_lines:
             market_line = market_line + "\n" + "\n".join(extra_lines)
 
