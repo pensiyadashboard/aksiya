@@ -31,7 +31,7 @@ import engine
 import paper_journal as pj
 import state_store
 import tg_send
-from analysis_v5 import technical_v5, fundamental_v5, historical_v5, news_context, halal_status, data_fresh
+from analysis_v5 import technical_v5, fundamental_v5, historical_v5, news_context, halal_status, halal_config_line, data_fresh
 
 FALLBACK_TICKERS = [
     "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "AVGO", "TSLA", "LLY", "JPM",
@@ -1880,9 +1880,12 @@ def run_pipeline(
             for reason, count in counts.most_common():
                 extra_lines.append(f"• {html.escape(reason)}: {count}/{len(evaluated)}")
             extra_lines.append("\n<b>Kuzatuv ro‘yxati — xarid signali emas:</b>")
-            for c in sorted(evaluated, key=lambda c: c.total_score, reverse=True)[:5]:
-                extra_lines.append(f"• {html.escape(c.ticker)}: jami {c.total_score}, texnik {c.tech_score}, fundamental {c.fund_score}, PF {c.bt_profit_factor:.2f}, yutuq {c.bt_win_rate:.1f}%")
-            extra_lines.append("Shariat filtri: " + ("faol" if os.getenv("HALAL_REQUIRED", "false").lower() == "true" else "o‘chirilgan"))
+            halal_on = os.getenv("HALAL_REQUIRED", "false").lower() == "true"
+            shown = [c for c in evaluated if not (halal_on and c.halal == "Mos emas")]
+            for c in sorted(shown, key=lambda c: c.total_score, reverse=True)[:5]:
+                extra_lines.append(f"• {html.escape(c.ticker)}: jami {c.total_score}, texnik {c.tech_score}, fundamental {c.fund_score}, PF {c.bt_profit_factor:.2f}, yutuq {c.bt_win_rate:.1f}%"
+                                   + (f", shariat: {html.escape(c.halal)}" if halal_on else ""))
+            extra_lines.append("Shariat filtri: " + (halal_config_line() if halal_on else "o‘chirilgan"))
         if extra_lines:
             market_line = market_line + "\n" + "\n".join(extra_lines)
 
