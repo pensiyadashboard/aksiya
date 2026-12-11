@@ -38,6 +38,22 @@ def _score(c: Any) -> float:
     return v if v is not None else -1.0
 
 
+def verified_source_coverage(status: dict, expected: int, scanned: int) -> bool:
+    """Source lists and actual usable-price coverage must both be checked.
+
+    The 90% usable-price threshold is a conservative OPERATIONAL assumption,
+    not statistical evidence of performance. Partial scans show diagnostics.
+    """
+    sources = status.get("sources") or {}
+    if not sources or status.get("degraded") or status.get("fallback"):
+        return False
+    if any(not str(value).startswith("ok (") for value in sources.values()):
+        return False
+    if not expected or expected <= 0 or scanned <= 0 or scanned > expected:
+        return False
+    return scanned / expected >= 0.90
+
+
 def rank_watchlist(candidates: list, top_n: int = 10, *,
                    asof: Optional[date] = None, market_data_ok: bool = False,
                    universe_complete: bool = False, scoring_mode: str = "v5") -> list:
