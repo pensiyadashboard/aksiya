@@ -1957,8 +1957,9 @@ def run_pipeline(
             and token and chat_ids and evaluated):
         import watchlist
         ranked_market_ok = {"SPY", "QQQ"}.issubset(price_map) and size_mult > 0
-        ranked_universe_ok = (not UNIVERSE_STATUS.get("degraded")
-                              and not UNIVERSE_STATUS.get("fallback"))
+        ranked_universe_ok = watchlist.verified_source_coverage(
+            UNIVERSE_STATUS, expected_count, stock_count
+        )
         rejected_scan = bool(scan_errors or ctx.fatal)
         watch_msgs = watchlist.build_watchlist_messages(
             evaluated, top_n=top_n, scoring_mode=SCORING_MODE,
