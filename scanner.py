@@ -707,16 +707,18 @@ def enrich_with_gemini_ai(top_results: List[CandidateResult], api_key: str) -> N
             for m in m_resp.json().get("models", []):
                 name = str(m.get("name", "")).replace("models/", "")
                 methods = m.get("supportedGenerationMethods") or []
-                if "generateContent" in methods and "flash" in name.lower() and "tts" not in name.lower() and "image" not in name.lower():
+                low = name.lower()
+                if "generateContent" in methods and "flash" in low and all(x not in low for x in ("tts", "image", "omni", "live")):
                     discovered.append(name)
             discovered.sort(reverse=True)
-            print(f"Topilgan Gemini Flash modellar: {discovered[:5]}")
+            print(f"Topilgan Gemini Flash modellar: {discovered[:6]}")
         else:
             print(f"Gemini models ro'yxati xatosi ({m_resp.status_code}): {m_resp.text[:200]}")
     except Exception as e:
         print(f"Gemini models tekshiruv xatosi: {e}")
 
-    models_to_try = tuple(dict.fromkeys(discovered + ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"]))
+    preferred = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"]
+    models_to_try = tuple(dict.fromkeys(preferred + discovered))
     for model_name in models_to_try:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
@@ -729,8 +731,8 @@ def enrich_with_gemini_ai(top_results: List[CandidateResult], api_key: str) -> N
                 },
                 timeout=25,
             )
-            if resp.status_code == 404:
-                print(f"Gemini model {model_name} 404, keyingisiga o'tilmoqda...")
+            if resp.status_code in (404, 429):
+                print(f"Gemini model {model_name} ({resp.status_code}), keyingisiga o'tilmoqda...")
                 continue
             if not resp.ok:
                 print(f"Gemini AI ogohlantirish ({model_name}, {resp.status_code}): {resp.text[:160]}")
