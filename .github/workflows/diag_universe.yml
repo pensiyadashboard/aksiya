@@ -15,10 +15,10 @@ jobs:
       - run: pip install -r requirements.txt
       - run: |
           python - <<'PY'
-          import io, requests, pandas as pd, scanner
-          for name, url in (("NDX-list","https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies"),("NDX-list2","https://en.wikipedia.org/wiki/List_of_Nasdaq-100_companies"),("SP400","https://en.wikipedia.org/wiki/List_of_S%26P_400_companies")):
-              r = requests.get(url, headers=scanner.HTTP_HEADERS, timeout=20)
-              print(name, r.status_code, len(r.text))
-              for i, t in enumerate(pd.read_html(io.StringIO(r.text))):
-                  print(" table", i, t.shape, [str(c)[:40] for c in t.columns][:8])
+          import scanner
+          for u in ("all", "nasdaq100", "all900"):
+              t, k = scanner.load_universe(u, "all")
+              print("UNIVERSE", u, len(t), scanner.UNIVERSE_STATUS["sources"], "degraded:", scanner.UNIVERSE_STATUS["degraded"])
+          t, k = scanner.load_universe("nasdaq100", "it")
+          print("NDX it sector:", len(t), scanner.UNIVERSE_STATUS["sector"])
           PY

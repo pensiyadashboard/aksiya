@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import html
 import io
+import re
 import json
 import os
 import sys
@@ -188,31 +189,80 @@ class CandidateResult:
     news_status: str = ""
 
 
+_SYMBOL_RE = re.compile(r"^[A-Z][A-Z0-9\-]{0,6}$")
+
+
+def _clean_col(c) -> str:
+    """Ustun nomi: MultiIndex bo'lsa oxirgi daraja, izoh belgilari ([2]) olib tashlanadi, kichik harf."""
+    if isinstance(c, tuple):
+        c = c[-1]
+    return re.sub(r"\[[^\]]*\]", "", str(c)).strip().lower()
+
+
+def parse_wiki_tables(tables: List[pd.DataFrame], min_rows: int) -> Dict[str, str]:
+    """Wikipedia jadvallaridan {ticker: sektor}. Sarlavha o'zgarishlariga chidamli:
+    'Symbol'/'Ticker' (katta-kichik harf, izohlar, MultiIndex), sektor: GICS Sector > ICB Industry > Sector.
+    Bir nechta mos jadval bo'lsa — eng ko'p to'g'ri tikerli jadval olinadi. Takror tikerlar bitta."""
+    best: Dict[str, str] = {}
+    for tbl in tables:
+        cols = {_clean_col(c): c for c in tbl.columns}
+        sym_col = next((cols[k] for k in ("symbol", "ticker", "ticker symbol") if k in cols), None)
+        if sym_col is None:
+            continue
+        sec_col = next((cols[k] for k in ("gics sector", "icb industry", "sector", "industry", "gics sub-industry") if k in cols), None)
+        out: Dict[str, str] = {}
+        for _, row in tbl.iterrows():
+            sym = str(row[sym_col]).strip().upper().replace(".", "-")
+            if not _SYMBOL_RE.match(sym) or sym in ("NAN", "NONE"):
+                continue
+            sec = str(row[sec_col]).strip() if sec_col is not None and pd.notna(row[sec_col]) else ""
+            if sym not in out or (sec and not out[sym]):
+                out[sym] = sec
+        if len(out) >= min_rows and len(out) > len(best):
+            best = out
+    return best
+
+
 def _extract_wiki_tickers(url: str, min_rows: int) -> Dict[str, str]:
-    """Wikipedia jadvalidan {ticker: gics_sector} lug'atini qaytaradi."""
-    result: Dict[str, str] = {}
+    """Wikipedia sahifasidan {ticker: sektor} lug'atini qaytaradi."""
     resp = requests.get(url, headers=HTTP_HEADERS, timeout=15)
     resp.raise_for_status()
-    tables = pd.read_html(io.StringIO(resp.text))
-    for tbl in tables:
-        if len(tbl) < min_rows:
-            continue
-        sym_col = next((c for c in ("Symbol", "Ticker") if c in tbl.columns), None)
-        if not sym_col:
-            continue
-        sec_col = next(
-            (c for c in tbl.columns if "sector" in str(c).lower() or "industry" in str(c).lower()),
-            None,
-        )
-        for _, row in tbl.iterrows():
-            sym = str(row[sym_col]).strip().replace(".", "-")
-            if not sym or sym.lower() == "nan":
-                continue
-            sec = str(row[sec_col]).strip() if sec_col and pd.notna(row[sec_col]) else ""
-            result[sym] = sec
-        break
-    return result
+    return parse_wiki_tables(pd.read_html(io.StringIO(resp.text)), min_rows)
 
+
+# Har bir manba: (nom, URL'lar ketma-ketligi — birinchisi ishlamasa keyingisi, kutilgan son oralig'i).
+# 2026-12: NASDAQ-100 tarkibi "Nasdaq-100" sahifasidan alohida ro'yxat sahifasiga ko'chgan (eski sahifa
+# 0 ta tiker qaytarardi va bu jim o'tib ketardi).
+UNIVERSE_SOURCES = {
+    "S&P 500": (("https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",), (480, 520)),
+    "S&P 400": (("https://en.wikipedia.org/wiki/List_of_S%26P_400_companies",), (380, 420)),
+    "NASDAQ-100": (("https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies",
+                    "https://en.wikipedia.org/wiki/Nasdaq-100"), (95, 110)),
+}
+
+
+def fetch_source(name: str) -> Tuple[Dict[str, str], str, bool]:
+    """(tikerlar, holat matni, to'liqmi). Son kutilgan oraliqdan tashqarida bo'lsa — to'liq emas."""
+    urls, (lo, hi) = UNIVERSE_SOURCES[name]
+    best: Dict[str, str] = {}
+    last_err = ""
+    for url in urls:
+        try:
+            got = _extract_wiki_tickers(url, max(lo // 2, 1))
+        except Exception as e:  # noqa: BLE001
+            last_err = type(e).__name__
+            print(f"{name} ro'yxati ogohlantirish ({url}): {type(e).__name__}: {str(e)[:160]}")
+            continue
+        if len(got) > len(best):
+            best = got
+        if lo <= len(got) <= hi:
+            return got, f"ok ({len(got)})", True
+    if not best and last_err:
+        return {}, f"xato: {last_err}", False
+    return best, f"to'liq emas ({len(best)}, kutilgan {lo}–{hi})", False
+
+
+UNIVERSE_DEGRADED_NOTE = "Aksiyalar ro'yxati to'liq emas: yangi signal berilmadi (mavjud paper savdolar yangilanadi)."
 
 # Oxirgi load_universe chaqiruvining tuzilgan holati (hisobotda aniq sabab aytish uchun).
 UNIVERSE_STATUS: Dict = {}
@@ -236,22 +286,22 @@ def load_universe(universe: str = "all", sector_filter: str = "all") -> Tuple[Li
 
     sources = []
     if universe in ("all", "all900", "sp500"):
-        sources.append(("S&P 500", "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies", 400))
+        sources.append("S&P 500")
     if universe in ("all900", "sp400"):
-        sources.append(("S&P 400", "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies", 300))
+        sources.append("S&P 400")
     if universe in ("all", "all900", "nasdaq100"):
-        sources.append(("NASDAQ-100", "https://en.wikipedia.org/wiki/Nasdaq-100", 90))
+        sources.append("NASDAQ-100")
 
-    for name, url, min_rows in sources:
-        try:
-            loaded = _extract_wiki_tickers(url, min_rows)
-            status["sources"][name] = f"ok ({len(loaded)})"
-            for sym, sec in loaded.items():
-                if sym not in ticker_sectors or (sec and not ticker_sectors[sym]):
-                    ticker_sectors[sym] = sec
-        except Exception as e:
-            status["sources"][name] = f"xato: {type(e).__name__}"
-            print(f"{name} ro'yxati ogohlantirish: {type(e).__name__}: {str(e)[:160]}")
+    status["degraded"] = []
+    for name in sources:
+        loaded, note, complete = fetch_source(name)
+        status["sources"][name] = note
+        if not complete:
+            # To'liq bo'lmagan manba jim o'tib ketmaydi: skaner yangi signal bermaydi (fail-closed).
+            status["degraded"].append(name)
+        for sym, sec in loaded.items():
+            if sym not in ticker_sectors or (sec and not ticker_sectors[sym]):
+                ticker_sectors[sym] = sec
 
     if not sources:
         status["sector"] = "invalid_universe"
@@ -1517,6 +1567,11 @@ def diagnose_scan(expected_count: int, stock_count: int, sec_key: str, status: O
         return [f"⛔ Ro'yxat yuklandi, lekin «{html.escape(sec_key)}» sohasida birorta aksiya topilmadi (soha xaritasi yoki manba formati xatosi). Bu «mos signal yo'q» degani emas."]
     if failed:
         lines.append(f"⚠️ Ro'yxat manbasi xatosi: {', '.join(failed)}" + (" — zaxira ro'yxat (80 ta) ishlatildi." if st.get("fallback") else "."))
+    degraded = [n for n in (st.get("degraded") or []) if n not in failed]
+    if degraded:
+        lines.append("⚠️ Ro'yxat to'liq emas: " + ", ".join(f"{n} — {src.get(n, '?')}" for n in degraded) + ".")
+    if st.get("degraded"):
+        lines.append("⚠️ " + UNIVERSE_DEGRADED_NOTE)
     if expected_count and stock_count == 0:
         lines.append(f"⛔ {expected_count} ta aksiyaning birortasi uchun narx yuklanmadi (Yahoo/yfinance xatosi yoki eskirgan ma'lumot).")
     elif expected_count:
@@ -1761,6 +1816,11 @@ def run_pipeline(
             top_results, capital, size_mult, existing=ctx.exposure, reserve=pj.order_reserve
         )
         extra_lines = []
+        universe_degraded = bool(UNIVERSE_STATUS.get("degraded")) and not demo
+        if universe_degraded and not scan_errors:
+            block_new_orders(top_results, "ro'yxat to'liq emas")
+            total_value, total_risk = 0.0, 0.0
+            extra_lines.append("⛔ <b>" + UNIVERSE_DEGRADED_NOTE + "</b>")
         if scan_errors:
             block_new_orders(top_results, "skan bajarilmadi")
             total_value, total_risk = 0.0, 0.0
@@ -1768,8 +1828,11 @@ def run_pipeline(
         if ctx.journal is not None and not demo and not scan_errors:
             spy_df = price_map.get("SPY")
             signal_date = str(spy_df.index[-1].date()) if spy_df is not None and len(spy_df) else datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            counts = pj.record_scan(ctx.journal, signal_date, ctx.mode, market_code, top_results, evaluated, SCORING_MODE)
-            print(f"Paper jurnal yozuvi ({signal_date}): {counts}")
+            if universe_degraded:
+                print("Ro'yxat to'liq emas: yangi signallar jurnalga yozilmadi, faqat mavjudlari yangilandi.")
+            else:
+                counts = pj.record_scan(ctx.journal, signal_date, ctx.mode, market_code, top_results, evaluated, SCORING_MODE)
+                print(f"Paper jurnal yozuvi ({signal_date}): {counts}")
             journal_saved = persist_journal(ctx)
             if journal_saved:
                 pj.to_csv(ctx.journal, PAPER_JOURNAL_CSV)
