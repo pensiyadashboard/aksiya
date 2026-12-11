@@ -13,7 +13,11 @@ Jurnal har skanerda:
 Portfel nazorati (fail-closed):
 - Mavjud ochiq va kutilayotgan pozitsiyalar qiymati va riski kapital/risk limitidan ayriladi.
 - Portfelda yoki kutilayotgan ro'yxatda bor ticker uchun yangi buyurtma berilmaydi.
-- LIVE rejim faqat bot holati mavjud, o'qiladigan va yangi bo'lsa ishlaydi. Aks holda PAPER.
+- LIVE rejim 4-bosqich (qabul mezoni + 3 oylik paper) egasi tomonidan tasdiqlanmaguncha
+  kodda qulflangan: TRADING_MODE=live ham PAPER bo'lib qoladi.
+- Kutilayotgan buyurtma uchun gap, slippage va komissiya zaxirasi ajratiladi; bajarilganda
+  haqiqiy narx zaxiradan oshsa, dona soni kamaytiriladi.
+- Jurnal append-only: hech qanday yozuv o'chirilmaydi (3 oylik audit va dedup uchun).
 """
 
 from __future__ import annotations
@@ -21,16 +25,25 @@ from __future__ import annotations
 import csv
 import math
 import os
+import re
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Optional, Set, Tuple
+from datetime import date
+from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Set, Tuple
 
-import pandas as pd
+if TYPE_CHECKING:  # pandas faqat narx bilan ishlaganda kerak (bot.py uni o'rnatmaydi)
+    import pandas as pd
+
+import state_store
+from state_store import StateError
 
 LIMIT_VALID_DAYS = 3
 MAX_HOLD_DAYS = 15
 COMMISSION_PCT = float(os.getenv("PAPER_COMMISSION_PCT", "0.1")) / 100.0
 SLIPPAGE_PCT = float(os.getenv("PAPER_SLIPPAGE_PCT", "0.05")) / 100.0
-JOURNAL_LIMIT = 5000  # eng eski yopilgan/rad etilgan yozuvlar shundan keyin tashlanadi
+GAP_RESERVE_PCT = float(os.getenv("PAPER_GAP_RESERVE_PCT", "2")) / 100.0  # market buyurtma uchun
+LIVE_ENABLED = False  # 4-bosqich tasdig'igacha o'zgartirilmaydi
+STATUSES = ("pending", "open", "closed", "expired", "cancelled", "rejected", "duplicate")
+TICKER_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,9}$")
 
 ACTIVE = ("pending", "open")
 
@@ -47,30 +60,131 @@ class Exposure:
 
 
 def resolve_mode(requested: str, bot_state_ok: bool, reason: str) -> Tuple[str, str]:
-    """(rejim, izoh). LIVE faqat bot holati ishonchli bo'lsa."""
+    """(rejim, izoh). LIVE qulflangan: 4-bosqich tasdig'igacha har doim PAPER."""
     req = (requested or "paper").strip().lower()
     if req != "live":
         return "paper", "PAPER rejim (standart)"
+    if not LIVE_ENABLED:
+        return "paper", "LIVE so'ralgan, lekin 4-bosqich tasdig'igacha qulflangan — PAPER rejim"
     if not bot_state_ok:
         return "paper", f"LIVE so'ralgan, lekin portfel holati ishonchsiz ({reason}) — PAPER rejimga o'tildi"
     return "live", "LIVE rejim"
+
+
+# --------------------------------------------------------------------------- #
+# Sxema tekshiruvi (buzilgan yozuv jim o'tkazib yuborilmaydi)
+# --------------------------------------------------------------------------- #
+def _ticker(t) -> str:
+    if not isinstance(t, str) or not TICKER_RE.match(t):
+        raise StateError(f"ticker noto'g'ri: {t!r}")
+    return t
+
+
+def _int(x, what: str, minimum: int) -> int:
+    if isinstance(x, bool) or not isinstance(x, int) or x < minimum:
+        raise StateError(f"{what} butun son >= {minimum} emas")
+    return x
+
+
+def validate_position(t: str, pos: Dict) -> None:
+    _ticker(t)
+    if not isinstance(pos, dict):
+        raise StateError(f"{t}: pozitsiya obyekt emas")
+    _int(pos.get("shares"), f"{t}.shares", 1)
+    entry = state_store.finite(pos.get("entry"), f"{t}.entry")
+    stop = state_store.finite(pos.get("stop"), f"{t}.stop")
+    target = state_store.finite(pos.get("target"), f"{t}.target")
+    if not stop < entry < target:
+        raise StateError(f"{t}: stop < kirish < maqsad emas")
+    if "breakeven" in pos:
+        state_store.finite(pos["breakeven"], f"{t}.breakeven")
+    if pos.get("opened_at") is not None and not isinstance(pos["opened_at"], str):
+        raise StateError(f"{t}.opened_at matn emas")
+
+
+def validate_bot_state(data: Dict) -> None:
+    if not isinstance(data, dict):
+        raise StateError("bot holati obyekt emas")
+    _int(data.get("offset", 0), "offset", 0)
+    positions = data.get("positions")
+    if not isinstance(positions, dict):
+        raise StateError("positions obyekt emas")
+    for t, pos in positions.items():
+        validate_position(t, pos)
+    if not isinstance(data.get("closed", []), list):
+        raise StateError("closed ro'yxat emas")
+    if data.get("updated_at") is not None:
+        state_store.parse_time(data["updated_at"])
+
+
+def validate_entry(e: Dict) -> None:
+    if not isinstance(e, dict):
+        raise StateError("jurnal yozuvi obyekt emas")
+    _ticker(e.get("ticker"))
+    try:
+        date.fromisoformat(str(e.get("signal_date")))
+    except (ValueError, TypeError) as ex:
+        raise StateError(f"signal_date noto'g'ri: {e.get('signal_date')!r}") from ex
+    st = e.get("status")
+    if st not in STATUSES:
+        raise StateError(f"status noto'g'ri: {st!r}")
+    for k in ("entry", "stop", "target"):
+        state_store.finite(e.get(k), f"{e['ticker']}.{k}")
+    _int(e.get("shares"), f"{e['ticker']}.shares", 1 if st in ACTIVE else 0)
+    if st in ACTIVE:
+        state_store.finite(e.get("reserved_cash"), f"{e['ticker']}.reserved_cash")
+        state_store.finite(e.get("reserved_risk"), f"{e['ticker']}.reserved_risk")
+    if st == "open" or st == "closed":
+        state_store.finite(e.get("fill"), f"{e['ticker']}.fill")
+    if st == "open":
+        state_store.finite(e.get("active_stop"), f"{e['ticker']}.active_stop")
+    if st == "closed":
+        state_store.finite(e.get("exit"), f"{e['ticker']}.exit")
+        state_store.finite(e.get("r_multiple"), f"{e['ticker']}.r_multiple", positive=False)
+        state_store.finite(e.get("pnl"), f"{e['ticker']}.pnl", positive=False)
+
+
+def validate_journal(data: Dict) -> None:
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise StateError("jurnal versiyasi noto'g'ri")
+    entries = data.get("entries")
+    if not isinstance(entries, list):
+        raise StateError("jurnal entries ro'yxat emas")
+    keys = set()
+    for e in entries:
+        validate_entry(e)
+        k = (str(e["signal_date"]), e["ticker"])
+        if k in keys:
+            raise StateError(f"jurnalda takroriy yozuv: {k}")
+        keys.add(k)
+    if data.get("updated_at") is not None:
+        state_store.parse_time(data["updated_at"])
+
+
+# --------------------------------------------------------------------------- #
+# Buyurtma zaxirasi (narx, gap, slippage, komissiya)
+# --------------------------------------------------------------------------- #
+def order_reserve(entry: float, stop: float, order: str) -> Tuple[float, float]:
+    """Bir dona uchun ajratiladigan (pul, risk). Market buyurtmada gap zaxirasi ham bor."""
+    worst = entry * (1 + SLIPPAGE_PCT + (GAP_RESERVE_PCT if order == "market" else 0.0))
+    cash = worst * (1 + COMMISSION_PCT)
+    risk = max(worst - stop, 0.01) + (worst + stop) * COMMISSION_PCT + stop * SLIPPAGE_PCT
+    return cash, risk
+
+
+def order_type(entry: float, close: float) -> str:
+    return "market" if entry >= close - 1e-9 else "limit"
 
 
 def exposure_from_positions(positions: Dict[str, Dict]) -> Exposure:
     """bot.py holatidagi ochiq pozitsiyalar (haqiqiy portfel)."""
     ex = Exposure(source="bot holati")
     for t, pos in (positions or {}).items():
-        try:
-            shares = float(pos["shares"])
-            entry = float(pos["entry"])
-            stop = float(pos["stop"])
-        except (KeyError, TypeError, ValueError):
-            # Noma'lum pozitsiya: xavfsiz tomonga — ticker band, qiymat noma'lum.
-            ex.tickers.add(str(t).upper())
-            continue
-        ex.tickers.add(str(t).upper())
-        ex.value += shares * entry
-        ex.risk += shares * max(entry - stop, 0.0)
+        validate_position(t, pos)  # buzilgan pozitsiya jim o'tkazilmaydi: StateError
+        shares, entry, stop = pos["shares"], float(pos["entry"]), float(pos["stop"])
+        ex.tickers.add(t)
+        ex.value += shares * entry * (1 + COMMISSION_PCT)
+        ex.risk += shares * (max(entry - stop, 0.0) + (entry + stop) * COMMISSION_PCT + stop * SLIPPAGE_PCT)
     return ex
 
 
@@ -78,13 +192,18 @@ def exposure_from_journal(journal: Dict) -> Exposure:
     """Virtual portfel: ochiq va kutilayotgan paper savdolar."""
     ex = Exposure(source="paper jurnal")
     for e in journal.get("entries", []):
-        if e.get("status") not in ACTIVE:
+        st = e.get("status")
+        if st not in ACTIVE:
             continue
-        price = e.get("fill") or e["entry"]
-        stop = e.get("active_stop") or e["stop"]
         ex.tickers.add(e["ticker"])
-        ex.value += e["shares"] * price
-        ex.risk += e["shares"] * max(price - stop, 0.0)
+        if st == "pending":
+            # Bajarilmagan buyurtma: to'liq zaxira (gap/slippage/komissiya bilan) band.
+            ex.value += e["reserved_cash"]
+            ex.risk += e["reserved_risk"]
+        else:
+            fill, stop = e["fill"], e["active_stop"]
+            ex.value += e["shares"] * fill * (1 + COMMISSION_PCT)
+            ex.risk += e["shares"] * (max(fill - stop, 0.0) + stop * (COMMISSION_PCT + SLIPPAGE_PCT))
     return ex
 
 
@@ -132,6 +251,7 @@ def record_scan(
 
     def base(r, status: str, reason: str) -> Dict:
         entry = float(r.entry_price or r.close)
+        cash_ps, risk_ps = order_reserve(entry, float(r.stop_loss), order_type(entry, float(r.close)))
         return {
             "signal_date": signal_date,
             "ticker": r.ticker,
@@ -140,13 +260,15 @@ def record_scan(
             "scoring": scoring,
             "market": market,
             "sector": r.sector,
-            "order": "market" if entry >= float(r.close) - 1e-9 else "limit",
+            "order": order_type(entry, float(r.close)),
             "close": float(r.close),
             "entry": round(entry, 4),
             "stop": float(r.stop_loss),
             "breakeven": float(r.breakeven_price),
             "target": float(r.take_profit),
             "shares": int(r.shares),
+            "reserved_cash": round(cash_ps * int(r.shares), 4),
+            "reserved_risk": round(risk_ps * int(r.shares), 4),
             "total_score": r.total_score,
             "tech_score": r.tech_score,
             "fund_score": r.fund_score,
@@ -182,20 +304,12 @@ def record_scan(
         entries.append(base(r, "rejected", reason))
         seen.add((signal_date, r.ticker))
         counts["rejected"] += 1
-    _trim(journal)
     return counts
 
 
-def _trim(journal: Dict) -> None:
-    entries = journal["entries"]
-    if len(entries) <= JOURNAL_LIMIT:
-        return
-    keep_active = [e for e in entries if e.get("status") in ACTIVE]
-    rest = [e for e in entries if e.get("status") not in ACTIVE]
-    journal["entries"] = rest[-(JOURNAL_LIMIT - len(keep_active)):] + keep_active
+def _close(e: Dict, price: float, when, reason: str) -> None:
+    import pandas as pd
 
-
-def _close(e: Dict, price: float, date, reason: str) -> None:
     exit_px = price * (1 - SLIPPAGE_PCT)
     fill = e["fill"]
     fees = (fill + exit_px) * COMMISSION_PCT
@@ -203,7 +317,7 @@ def _close(e: Dict, price: float, date, reason: str) -> None:
     e.update(
         status="closed",
         exit=round(exit_px, 4),
-        exit_date=str(pd.Timestamp(date).date()),
+        exit_date=str(pd.Timestamp(when).date()),
         exit_reason=reason,
         r_multiple=round((exit_px - fill - fees) / risk_ps, 3),
         pnl=round((exit_px - fill - fees) * e["shares"], 2),
@@ -215,6 +329,7 @@ def update_outcomes(journal: Dict, price_map: Dict[str, pd.DataFrame]) -> int:
 
     Faqat signal kunidan keyingi barlar ishlatiladi. O'zgargan yozuvlar sonini qaytaradi.
     """
+    import pandas as pd
     changed = 0
     for e in journal.get("entries", []):
         if e.get("status") not in ACTIVE:
@@ -251,6 +366,16 @@ def update_outcomes(journal: Dict, price_map: Dict[str, pd.DataFrame]) -> int:
                 if fill <= e["stop"]:
                     e.update(status="cancelled", exit_reason="ochilish stopdan past (gap)")
                     break
+                # Haqiqiy narx zaxiradan oshsa, dona soni zaxiraga sig'adigan qilib kamaytiriladi.
+                cash_ps = fill * (1 + COMMISSION_PCT)
+                risk_ps = max(fill - e["stop"], 0.01) + (fill + e["stop"]) * COMMISSION_PCT + e["stop"] * SLIPPAGE_PCT
+                fit = min(e["shares"], int(e["reserved_cash"] // cash_ps), int(e["reserved_risk"] // risk_ps))
+                if fit <= 0:
+                    e.update(status="cancelled", exit_reason="gap: narx zaxiradan oshdi")
+                    break
+                if fit < e["shares"]:
+                    e["planned_shares"] = e["shares"]
+                    e["shares"] = fit
                 e.update(status="open", fill=round(fill, 4), fill_date=e["last_bar"], active_stop=e["stop"], held=0)
                 # Kirish kunining o'zida: avval stop (konservativ), maqsad keyingi kundan.
                 if l <= e["active_stop"]:
@@ -290,6 +415,9 @@ def summary(journal: Dict) -> Dict[str, float]:
     rs = [e["r_multiple"] for e in closed]
     wins = [r for r in rs if r > 0]
     losses = [-r for r in rs if r < 0]
+    usd = [e["pnl"] for e in closed]
+    usd_w = sum(x for x in usd if x > 0)
+    usd_l = -sum(x for x in usd if x < 0)
     return {
         "signals": sum(1 for e in entries if e.get("status") not in ("rejected", "duplicate")),
         "rejected": sum(1 for e in entries if e.get("status") == "rejected"),
@@ -299,16 +427,19 @@ def summary(journal: Dict) -> Dict[str, float]:
         "expired": sum(1 for e in entries if e.get("status") in ("expired", "cancelled")),
         "win_rate": (len(wins) / len(rs) * 100.0) if rs else 0.0,
         "avg_r": (sum(rs) / len(rs)) if rs else 0.0,
-        "pf": (sum(wins) / sum(losses)) if losses else (float("inf") if wins else 0.0),
+        "pf_r": (sum(wins) / sum(losses)) if losses else (float("inf") if wins else 0.0),
+        "pf_usd": (usd_w / usd_l) if usd_l else (float("inf") if usd_w else 0.0),
+        "pnl_usd": sum(usd),
     }
 
 
 def summary_line(journal: Dict) -> str:
     s = summary(journal)
-    pf = "∞" if s["pf"] == float("inf") else f"{s['pf']:.2f}"
+    fmt = lambda v: "∞" if v == float("inf") else f"{v:.2f}"  # noqa: E731
     return (
         f"📒 Paper jurnal: {s['signals']:.0f} signal, {s['closed']:.0f} yopilgan "
-        f"(yutuq {s['win_rate']:.0f}%, o'rtacha {s['avg_r']:+.2f}R, PF {pf}), "
+        f"(yutuq {s['win_rate']:.0f}%, o'rtacha {s['avg_r']:+.2f}R, PF(R) {fmt(s['pf_r'])}, "
+        f"PF($) {fmt(s['pf_usd'])}, natija ${s['pnl_usd']:+,.0f}), "
         f"{s['open']:.0f} ochiq, {s['pending']:.0f} kutilmoqda"
     )
 

@@ -34,6 +34,7 @@ from typing import Dict, List, Optional
 
 import requests
 
+import paper_journal as pj
 import state_store
 import tg_send
 
@@ -61,26 +62,42 @@ def empty_state() -> Dict:
     return {"offset": 0, "positions": {}, "closed": []}
 
 
-def load_state(key: bytes, path: Optional[str] = None, legacy_path: Optional[str] = None) -> Dict:
-    """Shifrlangan holatni o'qiydi. Eski ochiq faylni migratsiya qiladi.
+def load_state(key: bytes, path: Optional[str] = None, legacy_path: Optional[str] = None,
+               init: Optional[bool] = None, min_seq: Optional[int] = None) -> Dict:
+    """Shifrlangan holatni o'qiydi. Eski ochiq faylni tasdiqlangan holda migratsiya qiladi.
 
-    Holat buzilgan bo'lsa StateError: bo'sh holat bilan ustidan yozilmaydi.
+    Fayl yo'q bo'lsa jim bo'sh holat qaytarilmaydi: aniq init (BOT_STATE_INIT=true) yoki
+    zaxiradan tiklash kerak. Holat sxemadan o'tmasa yoki eski nusxaga qaytgan bo'lsa StateError.
     """
     path = path or STATE_PATH
     legacy_path = legacy_path or LEGACY_STATE_PATH
-    if state_store.migrate_plaintext(legacy_path, path, key, "bot"):
-        print("Eski ochiq holat shifrlandi va o'chirildi.")
-    data = state_store.read(path, key, "bot")
+    if init is None:
+        init = os.getenv("BOT_STATE_INIT", "").strip().lower() == "true"
+    if min_seq is None:
+        min_seq = state_store.min_seq_from_env("BOT_STATE_MIN_SEQ")
+
+    def validate_legacy(d: Dict) -> None:
+        base = empty_state()
+        base.update(d)
+        pj.validate_bot_state({k: v for k, v in base.items() if k != "updated_at"})
+
+    if state_store.migrate_plaintext(legacy_path, path, key, "bot", validate=validate_legacy):
+        print("Eski ochiq holat shifrlandi, tekshirildi va o'chirildi.")
+    data = state_store.load_or_init(path, key, "bot", init=init, min_seq=min_seq, empty=empty_state())
     base = empty_state()
-    if data:
-        base.update(data)
-    if not isinstance(base.get("positions"), dict):
-        raise state_store.StateError("positions maydoni noto'g'ri")
+    base.update(data)
+    pj.validate_bot_state(base)
     return base
 
 
-def save_state(state: Dict, key: bytes, path: Optional[str] = None) -> None:
-    state_store.write(path or STATE_PATH, state, key, "bot")
+def save_state(state: Dict, key: bytes, path: Optional[str] = None) -> Dict:
+    pj.validate_bot_state(state)
+    path = path or STATE_PATH
+    res = state_store.write(path, state, key, "bot")
+    state["seq"] = res["seq"]
+    with open(path + ".seq", "w", encoding="utf-8") as f:
+        f.write(str(res["seq"]))
+    return res
 
 
 def now_iso() -> str:
@@ -292,6 +309,10 @@ def handle_callback(tg: Telegram, state: Dict, cq: Dict, allowed: set) -> None:
         return
 
     if data.startswith("buy:"):
+        if not pj.LIVE_ENABLED:
+            # PAPER qulfi: eski xabarlardagi «Olindi» tugmalari ham portfelga yozmaydi.
+            tg.send(chat_id, "📝 Bot hozir PAPER rejimda: «Olindi» tugmasi o'chirilgan, portfelga hech narsa yozilmadi.")
+            return
         info = parse_buy_callback(data)
         if not info:
             return
@@ -415,7 +436,11 @@ def run(no_prices: bool = False) -> int:
     # offset keyingi ishga tushirishda getUpdates ga beriladi va shu bilan
     # qayta ishlangan yangilanishlar Telegram'da tasdiqlanadi. Holat saqlanmay
     # qolsa, yangilanishlar qayta keladi (takroriy «olindi» e'tiborsiz qoldiriladi).
-    save_state(state, key)
+    try:
+        save_state(state, key)
+    except state_store.StateError as e:
+        print(f"XATO: holatni saqlab bo'lmadi: {e}. Eski holat o'zgarmadi.")
+        return 2
     print(f"Ochiq savdolar: {len(state['positions'])}")
     return 0
 

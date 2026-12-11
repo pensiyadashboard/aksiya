@@ -19,6 +19,7 @@ import state_store
 import tg_send
 
 KEY = bytes(range(32))
+POS = {"shares": 2, "entry": 100.0, "stop": 95.0, "target": 110.0, "breakeven": 105.0, "opened_at": "2026-12-01 10:00 UTC", "chat_id": 1, "alerts": []}
 
 
 # --------------------------------------------------------------------------- #
@@ -76,19 +77,19 @@ def test_load_key_validation(monkeypatch):
 
 def test_migration_encrypts_and_removes_plaintext(tmp_path):
     plain, enc = tmp_path / "state.json", tmp_path / "state.enc"
-    plain.write_text(json.dumps({"offset": 7, "positions": {"AAPL": {"shares": 2}}, "closed": []}))
-    st = bot.load_state(KEY, str(enc), str(plain))
+    plain.write_text(json.dumps({"offset": 7, "positions": {"AAPL": POS}, "closed": []}))
+    st = bot.load_state(KEY, str(enc), str(plain), init=False, min_seq=0)
     assert not plain.exists() and enc.exists()
-    assert st["offset"] == 7 and "AAPL" in st["positions"]
+    assert st["offset"] == 7 and "AAPL" in st["positions"] and st["seq"] == 1
     # Ikkinchi marta: migratsiya yo'q, shifrlangan fayldan o'qiladi
-    assert bot.load_state(KEY, str(enc), str(plain))["offset"] == 7
+    assert bot.load_state(KEY, str(enc), str(plain), init=False, min_seq=1)["offset"] == 7
 
 
 def test_migration_corrupt_plaintext_is_not_overwritten(tmp_path):
     plain, enc = tmp_path / "state.json", tmp_path / "state.enc"
     plain.write_text("{buzilgan")
     with pytest.raises(state_store.StateError):
-        bot.load_state(KEY, str(enc), str(plain))
+        bot.load_state(KEY, str(enc), str(plain), init=False, min_seq=0)
     assert plain.exists() and not enc.exists()
 
 
@@ -126,16 +127,18 @@ def test_bot_with_corrupt_state_does_not_overwrite(monkeypatch, tmp_path):
 
 def test_bot_run_saves_encrypted_state(monkeypatch, tmp_path):
     enc, plain = tmp_path / "state.enc", tmp_path / "state.json"
-    plain.write_text(json.dumps({"offset": 5, "positions": {"MSFT": {"shares": 1}}, "closed": []}))
+    plain.write_text(json.dumps({"offset": 5, "positions": {"MSFT": POS}, "closed": []}))
     monkeypatch.setattr(bot, "STATE_PATH", str(enc))
     monkeypatch.setattr(bot, "LEGACY_STATE_PATH", str(plain))
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
     monkeypatch.setenv("STATE_KEY", state_store.new_key())
+    monkeypatch.delenv("BOT_STATE_MIN_SEQ", raising=False)
     monkeypatch.setattr(bot.Telegram, "call", lambda self, m, **kw: [] if m == "getUpdates" else None)
     assert bot.run(no_prices=True) == 0
     assert not plain.exists() and b"MSFT" not in enc.read_bytes()
     data = state_store.read(str(enc), state_store.load_key(), "bot")
     assert data["offset"] == 5 and "MSFT" in data["positions"] and data["updated_at"]
+    assert (tmp_path / "state.enc.seq").read_text() == str(data["seq"])
 
 
 # --------------------------------------------------------------------------- #
@@ -181,14 +184,16 @@ def test_unknown_exposure_blocks_new_orders():
     assert c[0].shares == 0
 
 
-def test_exposure_from_bot_positions():
-    ex = pj.exposure_from_positions({"A": {"shares": 2, "entry": 50, "stop": 45}, "B": {"bad": 1}})
-    assert ex.value == 100 and ex.risk == 10 and ex.tickers == {"A", "B"}
+def test_exposure_from_bot_positions_strict():
+    ex = pj.exposure_from_positions({"A": {"shares": 2, "entry": 50, "stop": 45, "target": 60}})
+    assert ex.value >= 100 and ex.risk >= 10 and ex.tickers == {"A"}
+    with pytest.raises(state_store.StateError):  # buzilgan pozitsiya jim o'tkazilmaydi
+        pj.exposure_from_positions({"A": {"shares": 2, "entry": 50, "stop": 45, "target": 60}, "B": {"bad": 1}})
 
 
 @pytest.mark.parametrize(
     "requested,ok,expected",
-    [("paper", True, "paper"), ("live", False, "paper"), ("live", True, "live"), ("", True, "paper"), ("LIVE", True, "live")],
+    [("paper", True, "paper"), ("live", False, "paper"), ("live", True, "paper"), ("", True, "paper"), ("LIVE", True, "paper")],
 )
 def test_resolve_mode_fail_closed(requested, ok, expected):
     assert pj.resolve_mode(requested, ok, "sabab")[0] == expected
@@ -202,36 +207,30 @@ def test_bot_state_status_cases():
     assert pj.bot_state_status({"positions": {}}, None, 3, 0.5)[0] is True
 
 
-def test_context_live_requested_without_key_falls_back_to_paper(monkeypatch, tmp_path):
+def _ctx_paths(monkeypatch, tmp_path):
+    monkeypatch.setattr(scanner, "PAPER_JOURNAL_PATH", str(tmp_path / "j.enc"))
+    for v in ("PAPER_JOURNAL_INIT", "PAPER_JOURNAL_MIN_SEQ"):
+        monkeypatch.delenv(v, raising=False)
+
+
+def test_context_without_key_is_fatal(monkeypatch, tmp_path):
+    _ctx_paths(monkeypatch, tmp_path)
     monkeypatch.setenv("TRADING_MODE", "live")
     monkeypatch.delenv("STATE_KEY", raising=False)
     ctx = scanner.load_trading_context(demo=False)
-    assert ctx.mode == "paper" and ctx.paper and ctx.key is None and ctx.warnings
-
-
-def test_context_live_with_fresh_state(monkeypatch, tmp_path):
-    key_b64 = state_store.new_key()
-    monkeypatch.setenv("STATE_KEY", key_b64)
-    monkeypatch.setenv("TRADING_MODE", "live")
-    enc = tmp_path / "state.enc"
-    state_store.write(str(enc), {"positions": {"X": {"shares": 1, "entry": 10, "stop": 9}}}, state_store.load_key(), "bot")
-    monkeypatch.setattr(scanner, "BOT_STATE_PATH", str(enc))
-    monkeypatch.setattr(scanner, "BOT_STATE_PLAIN_PATH", str(tmp_path / "state.json"))
-    monkeypatch.setattr(scanner, "PAPER_JOURNAL_PATH", str(tmp_path / "j.enc"))
-    ctx = scanner.load_trading_context(demo=False)
-    assert ctx.mode == "live" and ctx.exposure.tickers == {"X"}
+    assert ctx.mode == "paper" and ctx.fatal and "STATE_KEY" in ctx.fatal
+    c = [_cand("A")]
+    scanner.allocate_portfolio(c, 10_000, 1.0, existing=ctx.exposure)
+    assert c[0].shares == 0
 
 
 def test_context_corrupt_journal_blocks_paper_orders(monkeypatch, tmp_path):
+    _ctx_paths(monkeypatch, tmp_path)
     monkeypatch.setenv("STATE_KEY", state_store.new_key())
-    monkeypatch.setenv("TRADING_MODE", "paper")
     j = tmp_path / "j.enc"
     j.write_bytes(b"buzilgan")
-    monkeypatch.setattr(scanner, "PAPER_JOURNAL_PATH", str(j))
-    monkeypatch.setattr(scanner, "BOT_STATE_PATH", str(tmp_path / "s.enc"))
-    monkeypatch.setattr(scanner, "BOT_STATE_PLAIN_PATH", str(tmp_path / "s.json"))
     ctx = scanner.load_trading_context(demo=False)
-    assert ctx.journal is None and not scanner.persist_journal(ctx)
+    assert ctx.journal is None and ctx.fatal and not scanner.persist_journal(ctx)
     assert j.read_bytes() == b"buzilgan"  # ustidan yozilmadi
     c = [_cand("A")]
     scanner.allocate_portfolio(c, 10_000, 1.0, existing=ctx.exposure)
@@ -351,7 +350,9 @@ def test_costs_reduce_r(monkeypatch):
 def test_journal_exposure_and_summary(tmp_path):
     j = _journal_with(_cand("A", entry=100, stop=95, shares=4))
     ex = pj.exposure_from_journal(j)
-    assert ex.tickers == {"A"} and ex.value == 400 and ex.risk == 20
+    cash_ps, risk_ps = pj.order_reserve(100, 95, "market")
+    assert ex.tickers == {"A"} and ex.value == pytest.approx(4 * cash_ps, abs=1e-3) and ex.risk == pytest.approx(4 * risk_ps, abs=1e-3)
+    assert ex.value > 400 and ex.risk > 20  # gap/slippage/komissiya zaxirasi
     s = pj.summary(j)
     assert s["pending"] == 1 and s["closed"] == 0
     assert "Paper jurnal" in pj.summary_line(j)
@@ -467,16 +468,24 @@ def test_send_telegram_report_paper_has_no_buy_buttons(fake_tg, monkeypatch):
 
 
 def test_concurrent_writes_never_leave_partial_file(tmp_path):
-    """Bir vaqtda yozish/o'qish: o'quvchi har doim to'liq, shifri ochiladigan faylni ko'radi."""
+    """Bir vaqtda yozish/o'qish: o'quvchi har doim to'liq faylni ko'radi; yozuvchi boshqasining
+    ustidan yozilganini qayta o'qishda aniqlaydi (StateError), fayl hech qachon buzilmaydi."""
     import threading
 
     p = str(tmp_path / "s.enc")
     state_store.write(p, {"n": 0, "pad": "x" * 50_000}, KEY, "bot")
     errors = []
 
+    lost = []
+
     def writer(k):
         for i in range(30):
-            state_store.write(p, {"n": k * 100 + i, "pad": "x" * 50_000}, KEY, "bot")
+            try:
+                state_store.write(p, {"n": k * 100 + i, "pad": "x" * 50_000}, KEY, "bot")
+            except state_store.StateError as e:
+                lost.append(e)  # boshqa yozuvchi ustidan yozdi: qayta o'qish buni aniqlaydi
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
 
     def reader():
         for _ in range(200):
@@ -504,10 +513,10 @@ def test_pipeline_paper_journal_end_to_end(monkeypatch, tmp_path):
     monkeypatch.setattr(scanner, "fetch_fundamental", lambda t: funds[t])
     monkeypatch.setattr(scanner, "enrich_with_gemini_ai", lambda *a, **k: None)
     monkeypatch.setattr(scanner, "PAPER_JOURNAL_PATH", str(tmp_path / "paper_state" / "journal.enc"))
-    monkeypatch.setattr(scanner, "BOT_STATE_PATH", str(tmp_path / "bot_state" / "state.enc"))
-    monkeypatch.setattr(scanner, "BOT_STATE_PLAIN_PATH", str(tmp_path / "bot_state" / "state.json"))
     monkeypatch.setenv("STATE_KEY", state_store.new_key())
-    monkeypatch.setenv("TRADING_MODE", "live")  # holat yo'q -> PAPER bo'lishi kerak
+    monkeypatch.setenv("TRADING_MODE", "live")  # qulflangan -> PAPER
+    monkeypatch.setenv("PAPER_JOURNAL_INIT", "true")
+    monkeypatch.delenv("PAPER_JOURNAL_MIN_SEQ", raising=False)
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
     monkeypatch.delenv("TARGET_CHAT_ID", raising=False)
@@ -519,7 +528,7 @@ def test_pipeline_paper_journal_end_to_end(monkeypatch, tmp_path):
 
     top = scanner.run_pipeline(10_000, 0.015, "all", "all", demo=False)
     assert top
-    assert sent[0][0].startswith("<b>📝 PAPER") and "LIVE so&#x27;ralgan" in sent[0][0]
+    assert sent[0][0].startswith("<b>📝 PAPER") and "qulflangan" in sent[0][0]
     assert not any(b.get("callback_data", "").startswith("buy:") for row in sent[-1][1]["inline_keyboard"] for b in row)
     assert "paper_jurnal.csv" in docs
     key = state_store.load_key()
@@ -528,6 +537,7 @@ def test_pipeline_paper_journal_end_to_end(monkeypatch, tmp_path):
     assert "pending" in statuses and "rejected" in statuses
     n = len(j["entries"])
     # Qayta ishga tushirish: o'sha kun takrorlanmaydi, faol tickerlar band
+    monkeypatch.setenv("PAPER_JOURNAL_MIN_SEQ", (tmp_path / "paper_state" / "journal.enc.seq").read_text())
     scanner.run_pipeline(10_000, 0.015, "all", "all", demo=False)
     j2 = state_store.read(str(tmp_path / "paper_state" / "journal.enc"), key, "journal")
     assert len(j2["entries"]) == n

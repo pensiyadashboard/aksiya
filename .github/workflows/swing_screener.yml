@@ -41,8 +41,16 @@ on:
         description: 'Ball tizimi: v1, v2 yoki v5 (sinov)'
         required: false
         default: 'v5'
+      init_journal:
+        description: "Faqat BIRINCHI marta: hech qanday jurnal va zaxira bo'lmasa bo'sh paper jurnal yaratish"
+        required: false
+        default: 'false'
+      recover_journal:
+        description: "Keshdagi jurnal yo'qolgan yoki eskirgan bo'lsa: oxirgi shifrlangan zaxiradan tiklash"
+        required: false
+        default: 'false'
 
-# "actions: write": cron'ni faol saqlash va eski jurnal keshlarini tozalash uchun.
+# "actions: write": cron'ni faol saqlash, jurnal zaxirasi va eski nusxalarni tozalash uchun.
 permissions:
   contents: read
   actions: write
@@ -67,20 +75,43 @@ jobs:
       - name: Kutubxonalarni o'rnatish
         run: pip install -r requirements.txt
 
-      # Haqiqiy portfel (bot holati) faqat o'qiladi: skaner uni hech qachon saqlamaydi.
-      - name: Portfel holatini o'qish uchun tiklash
-        uses: actions/cache/restore@v5
-        with:
-          path: bot_state/state.enc
-          key: bot-state-enc-${{ github.run_id }}
-          restore-keys: bot-state-enc-
+      - name: Oxirgi jurnal zaxirasini aniqlash
+        id: backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          best=$(gh api "repos/$REPO/actions/artifacts?per_page=100" --jq \
+            '[.artifacts[] | select(.expired | not) | select(.name | startswith("paper-journal-backup-"))] | sort_by(.name) | last | if . == null then "" else "\(.name) \(.id)" end')
+          if [ -n "$best" ]; then
+            name=${best% *}; id=${best#* }
+            seq=$((10#${name#paper-journal-backup-}))
+          else
+            seq=0; id=""
+          fi
+          echo "Jurnal zaxirasi: seq=$seq"
+          echo "min_seq=$seq" >> "$GITHUB_OUTPUT"
+          echo "artifact_id=$id" >> "$GITHUB_OUTPUT"
 
-      - name: Paper jurnalni tiklash
+      - name: Paper jurnalni tiklash (kesh)
         uses: actions/cache/restore@v5
         with:
           path: paper_state/journal.enc
           key: paper-journal-${{ github.run_id }}
           restore-keys: paper-journal-
+
+      - name: Jurnalni zaxiradan tiklash (qo'lda so'ralganda)
+        if: github.event.inputs.recover_journal == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ARTIFACT_ID: ${{ steps.backup.outputs.artifact_id }}
+        run: |
+          if [ -z "$ARTIFACT_ID" ]; then echo "Zaxira topilmadi"; exit 1; fi
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID/zip" > /tmp/backup.zip
+          mkdir -p paper_state && unzip -o /tmp/backup.zip -d paper_state
+          test -s paper_state/journal.enc
+
       - name: Aksiyalarni skrinning qilish va Telegram ga yuborish
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -97,27 +128,59 @@ jobs:
           HALAL_REQUIRED: 'false'
           HALAL_VERIFIED_JSON: ${{ secrets.HALAL_VERIFIED_JSON }}
           SCORING: ${{ github.event.inputs.scoring || vars.SCORING || 'v5' }}
-          # Standart: paper. LIVE faqat repo o'zgaruvchisi TRADING_MODE=live va portfel holati yangi bo'lsa.
+          # LIVE 4-bosqich tasdig'igacha kodda qulflangan; TRADING_MODE=live ham PAPER bo'ladi.
           TRADING_MODE: ${{ vars.TRADING_MODE || 'paper' }}
           STATE_KEY: ${{ secrets.STATE_KEY }}
+          PAPER_JOURNAL_MIN_SEQ: ${{ steps.backup.outputs.min_seq }}
+          PAPER_JOURNAL_INIT: ${{ github.event.inputs.init_journal || 'false' }}
+        id: scan
         run: python -u scanner.py
 
-      - name: Paper jurnalni saqlash (shifrlangan)
-        if: always() && hashFiles('paper_state/journal.enc') != ''
+      # Skaner Telegram'ga yetkazishda xato bersa ham, jurnal saqlangan bo'lsa zaxiralanadi.
+      - name: Jurnal seq'ini aniqlash
+        id: seq
+        if: always() && hashFiles('paper_state/journal.enc.seq') != ''
+        env:
+          MIN_SEQ: ${{ steps.backup.outputs.min_seq }}
+        run: |
+          seq=$(cat paper_state/journal.enc.seq)
+          echo "padded=$(printf '%08d' "$seq")" >> "$GITHUB_OUTPUT"
+          if [ "$seq" -gt "$MIN_SEQ" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; else echo "changed=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Shifrlangan jurnal zaxirasi (artifact, 90 kun)
+        id: upload
+        if: always() && steps.seq.outputs.changed == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: paper-journal-backup-${{ steps.seq.outputs.padded }}
+          path: paper_state/journal.enc
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Paper jurnalni saqlash (kesh)
+        id: save
+        if: always() && steps.seq.outcome == 'success' && steps.upload.outcome != 'failure'
         uses: actions/cache/save@v5
         with:
           path: paper_state/journal.enc
           key: paper-journal-${{ github.run_id }}
 
-      - name: Eski jurnal nusxalarini tozalash (oxirgi 10 tasi qoladi)
-        if: always()
+      - name: Eski jurnal nusxalarini tozalash
+        if: always() && steps.save.outcome == 'success'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          ids=$(gh api "repos/$REPO/actions/caches?key=paper-journal-&sort=created_at&direction=desc&per_page=100" --jq '.actions_caches[10:][].id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
+          now=$(gh api "repos/$REPO/actions/caches?key=paper-journal-${{ github.run_id }}" --jq '.actions_caches[0].id')
+          if [ -z "$now" ]; then echo "Yangi kesh topilmadi, tozalash bekor qilindi"; exit 0; fi
+          for id in $(gh api "repos/$REPO/actions/caches?key=paper-journal-&sort=created_at&direction=desc&per_page=100" --jq '.actions_caches[10:][].id'); do
+            gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true
+          done
+          for id in $(gh api "repos/$REPO/actions/artifacts?per_page=100" --jq \
+              '[.artifacts[] | select(.name | startswith("paper-journal-backup-"))] | sort_by(.name) | reverse | .[20:][].id'); do
+            gh api -X DELETE "repos/$REPO/actions/artifacts/$id" >/dev/null || true
+          done
 
       # Public repoda 60 kun commit bo'lmasa GitHub jadvalli (cron) workflow'larni
       # o'chirib qo'yadi. Har ishga tushganda workflow'ni qayta "yoqib" qo'yamiz.

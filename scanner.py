@@ -1346,6 +1346,7 @@ def allocate_portfolio(
     size_mult: float,
     max_portfolio_risk_pct: float = MAX_PORTFOLIO_RISK_PCT,
     existing: Optional["pj.Exposure"] = None,
+    reserve=None,
 ) -> Tuple[float, float]:
     """Tavsiyalar bo'yicha hajmni portfel darajasida cheklaydi.
 
@@ -1354,6 +1355,8 @@ def allocate_portfolio(
     taqsimlanadi; limit tugagan aksiyalar 0 dona (faqat kuzatuv) bo'ladi.
     existing: allaqachon ochiq va kutilayotgan pozitsiyalar. Ularning qiymati va riski
     limitdan ayriladi, ularning tickerlari uchun yangi buyurtma berilmaydi.
+    reserve(entry, stop, order) -> (pul/dona, risk/dona): gap, slippage va komissiya zaxirasi.
+    Berilmasa avvalgidek (entry, entry - stop) ishlatiladi.
     Jami (pozitsiya qiymati, risk) qaytaradi.
     """
     ex_value = existing.value if existing else 0.0
@@ -1366,10 +1369,11 @@ def allocate_portfolio(
     for r in selected:
         entry = r.entry_price or r.close
         risk_ps = max(entry - r.stop_loss, 0.01)
+        cash_ps, res_risk_ps = (entry, risk_ps) if reserve is None else reserve(entry, r.stop_loss, pj.order_type(entry, r.close))
         if r.ticker in held:
             allowed = 0
         else:
-            allowed = min(r.shares, int(max(cash_left, 0.0) // entry), int(max(risk_left, 0.0) // risk_ps))
+            allowed = min(r.shares, int(max(cash_left, 0.0) // cash_ps), int(max(risk_left, 0.0) // res_risk_ps))
         allowed = max(allowed, 0)
         if r.ticker in held:
             r.size_note = "allaqachon portfelda yoki kutilmoqda — yangi buyurtma yo'q"
@@ -1378,8 +1382,8 @@ def allocate_portfolio(
         r.shares = allowed
         r.position_value = round(allowed * entry, 2)
         r.risk_usd = round(allowed * risk_ps, 2)
-        cash_left -= r.position_value
-        risk_left -= r.risk_usd
+        cash_left -= allowed * cash_ps
+        risk_left -= allowed * res_risk_ps
         total_value += r.position_value
         total_risk += r.risk_usd
     return round(total_value, 2), round(total_risk, 2)
@@ -1395,12 +1399,10 @@ def resolve_target_chat_ids() -> List[str]:
     return [c.strip() for c in raw.split(",") if c.strip()]
 
 
-BOT_STATE_PATH = os.getenv("BOT_STATE_ENC_PATH", "bot_state/state.enc")
-BOT_STATE_PLAIN_PATH = os.getenv("BOT_STATE_PATH", "bot_state/state.json")
 PAPER_JOURNAL_PATH = os.getenv("PAPER_JOURNAL_PATH", "paper_state/journal.enc")
 PAPER_JOURNAL_CSV = "paper_jurnal.csv"
-STATE_MAX_AGE_HOURS = float(os.getenv("STATE_MAX_AGE_HOURS", "3"))
 LAST_DELIVERY: Optional["tg_send.Delivery"] = None
+STATE_FAILURE: Optional[str] = None  # holat/jurnal xatosi: run qizil tugaydi
 
 
 @dataclass
@@ -1411,67 +1413,62 @@ class TradingContext:
     journal: Optional[Dict]
     key: Optional[bytes]
     warnings: List[str]
+    fatal: Optional[str] = None  # bo'lsa: yangi signal/buyurtma berilmaydi
 
     @property
     def paper(self) -> bool:
         return self.mode != "live"
 
 
+def unknown_exposure() -> "pj.Exposure":
+    return pj.Exposure(value=float("inf"), risk=float("inf"), source="noma'lum")
+
+
 def load_trading_context(demo: bool) -> TradingContext:
-    """Rejim, mavjud portfel va paper jurnalni yuklaydi. Har qanday noaniqlikda PAPER (fail-closed)."""
+    """Rejim va paper jurnalni yuklaydi.
+
+    LIVE 4-bosqichgacha qulflangan. Kalit yo'q, jurnal yo'qolgan, eski nusxaga qaytgan yoki
+    buzilgan bo'lsa: fatal — yangi signal berilmaydi, xato hisobotda aytiladi (fail-closed).
+    """
     warnings: List[str] = []
-    requested = os.getenv("TRADING_MODE", "paper")
+    mode, note = pj.resolve_mode(os.getenv("TRADING_MODE", "paper"), False, "")
     if demo:
-        mode, note = pj.resolve_mode(requested, False, "demo rejim")
         return TradingContext(mode, note, pj.Exposure(), pj.empty_journal(), None, warnings)
-    key: Optional[bytes] = None
     try:
         key = state_store.load_key()
+        journal = state_store.load_or_init(
+            PAPER_JOURNAL_PATH, key, "journal",
+            init=os.getenv("PAPER_JOURNAL_INIT", "").strip().lower() == "true",
+            min_seq=state_store.min_seq_from_env("PAPER_JOURNAL_MIN_SEQ"),
+            empty=pj.empty_journal(),
+        )
+        pj.validate_journal(journal)
     except state_store.StateError as e:
-        warnings.append(f"⚠️ {e}: paper jurnal saqlanmaydi, portfel holati o'qilmaydi.")
-
-    bot_data, bot_err, age = None, None, None
-    if key is None:
-        bot_err = "shifrlash kaliti yo'q"
-    elif os.path.exists(BOT_STATE_PLAIN_PATH) and not os.path.exists(BOT_STATE_PATH):
-        bot_err = "bot holati hali shifrlanmagan (eski format)"
-    else:
-        try:
-            bot_data = state_store.read(BOT_STATE_PATH, key, "bot")
-            age = state_store.age_hours(bot_data) if bot_data else None
-        except state_store.StateError as e:
-            bot_err = f"bot holati o'qilmadi: {e}"
-    ok, reason = pj.bot_state_status(bot_data, bot_err, STATE_MAX_AGE_HOURS, age)
-    mode, note = pj.resolve_mode(requested, ok, reason)
-
-    journal: Optional[Dict] = None
-    if key is not None:
-        try:
-            journal = state_store.read(PAPER_JOURNAL_PATH, key, "journal") or pj.empty_journal()
-        except state_store.StateError as e:
-            warnings.append(f"⚠️ Paper jurnal o'qilmadi ({e}); ustidan yozilmaydi, yangi buyurtma berilmaydi.")
-    else:
-        journal = pj.empty_journal()  # faqat shu ishga tushirish uchun, saqlanmaydi
-
-    if mode == "live":
-        exposure = pj.exposure_from_positions(bot_data["positions"])
-    elif journal is not None:
-        exposure = pj.exposure_from_journal(journal)
-    else:
-        # Jurnal buzilgan: mavjud virtual portfel noma'lum, yangi virtual buyurtma yo'q.
-        exposure = pj.Exposure(value=float("inf"), risk=float("inf"), source="noma'lum")
-    return TradingContext(mode, note, exposure, journal, key, warnings)
+        return TradingContext(mode, note, unknown_exposure(), None, None, warnings, fatal=f"paper jurnal: {e}")
+    return TradingContext(mode, note, pj.exposure_from_journal(journal), journal, key, warnings)
 
 
 def persist_journal(ctx: TradingContext) -> bool:
     if ctx.key is None or ctx.journal is None:
         return False
     try:
-        state_store.write(PAPER_JOURNAL_PATH, ctx.journal, ctx.key, "journal")
+        pj.validate_journal(ctx.journal)
+        res = state_store.write(PAPER_JOURNAL_PATH, ctx.journal, ctx.key, "journal")
+        ctx.journal["seq"] = res["seq"]
+        with open(PAPER_JOURNAL_PATH + ".seq", "w", encoding="utf-8") as f:
+            f.write(str(res["seq"]))
         return True
     except (OSError, state_store.StateError) as e:
-        ctx.warnings.append(f"⚠️ Paper jurnal saqlanmadi: {e}")
+        ctx.fatal = f"paper jurnal saqlanmadi: {e}"
         return False
+
+
+def block_new_orders(results: List["CandidateResult"], reason: str) -> None:
+    for r in results:
+        r.shares = 0
+        r.position_value = 0.0
+        r.risk_usd = 0.0
+        r.size_note = f"signal bekor: {reason}"
 
 
 def run_pipeline(
@@ -1483,8 +1480,9 @@ def run_pipeline(
     check_ticker: Optional[str] = None,
     top_n: int = 10,
 ) -> List[CandidateResult]:
-    global LAST_DELIVERY
+    global LAST_DELIVERY, STATE_FAILURE
     LAST_DELIVERY = None
+    STATE_FAILURE = None
     single = check_ticker.strip().upper().replace(".", "-") if check_ticker else None
     sec_key = sector_filter.strip().lower() or "all"
     sector_label = SECTOR_LABELS_UZ.get(sec_key, "Barcha sohalar")
@@ -1522,6 +1520,8 @@ def run_pipeline(
     ctx = load_trading_context(demo)
     journal_saved = False
     print(f"Rejim: {ctx.mode} ({ctx.mode_note}); mavjud portfel manbai: {ctx.exposure.source}")
+    if ctx.fatal:
+        print(f"XATO: {ctx.fatal}. Yangi signal berilmaydi.")
 
     if not np.isfinite(capital) or capital <= 0 or not np.isfinite(risk_pct) or not 0 < risk_pct <= .05 or not 1 <= top_n <= 20:
         raise ValueError("Kapital, risk (0–5%) yoki TOP soni noto‘g‘ri")
@@ -1606,7 +1606,11 @@ def run_pipeline(
         if ctx.journal is not None and not demo:
             n_upd = pj.update_outcomes(ctx.journal, price_map)
             print(f"Paper jurnal: {n_upd} ta virtual savdo yangilandi")
-        total_value, total_risk = allocate_portfolio(top_results, capital, size_mult, existing=ctx.exposure)
+            # Natijalar yangilangandan KEYIN mavjud virtual portfel qayta hisoblanadi.
+            ctx.exposure = pj.exposure_from_journal(ctx.journal)
+        total_value, total_risk = allocate_portfolio(
+            top_results, capital, size_mult, existing=ctx.exposure, reserve=pj.order_reserve
+        )
         extra_lines = []
         if ctx.journal is not None and not demo:
             spy_df = price_map.get("SPY")
@@ -1617,6 +1621,10 @@ def run_pipeline(
             if journal_saved:
                 pj.to_csv(ctx.journal, PAPER_JOURNAL_CSV)
                 extra_lines.append(pj.summary_line(ctx.journal))
+        if ctx.fatal and not demo:
+            block_new_orders(top_results, ctx.fatal)
+            total_value, total_risk = 0.0, 0.0
+            extra_lines.insert(0, f"⛔ <b>XATO: {html.escape(ctx.fatal)}.</b> Yangi signal berilmadi, ro'yxat faqat ma'lumot uchun.")
         if ctx.exposure.source != "yo'q" and (ctx.exposure.value or ctx.exposure.tickers):
             ev = "noma'lum" if not np.isfinite(ctx.exposure.value) else f"${ctx.exposure.value:,.0f}"
             er = "noma'lum" if not np.isfinite(ctx.exposure.risk) else f"${ctx.exposure.risk:,.0f}"
@@ -1704,6 +1712,8 @@ def run_pipeline(
         LAST_DELIVERY = send_status_message(token, chat_ids, status, journal_docs)
         print("Mos aksiya topilmadi, holat xabari: " + LAST_DELIVERY.summary())
 
+    if ctx.fatal and not demo and not single:
+        STATE_FAILURE = ctx.fatal
     return top_results
 
 
@@ -1729,6 +1739,9 @@ def main() -> None:
         check_ticker=check_ticker or None,
         top_n=top_n,
     )
+    if STATE_FAILURE:
+        print(f"XATO: {STATE_FAILURE}")
+        sys.exit(1)
     if LAST_DELIVERY is not None and not LAST_DELIVERY.ok:
         # Natija hisoblangan, lekin hammaga yetib bormadi: Actions'da qizil ko'rinsin.
         sys.exit(1)
