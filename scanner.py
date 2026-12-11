@@ -24,6 +24,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 import requests
+from analysis_v5 import technical_v5, fundamental_v5, historical_v5, news_context, halal_status, data_fresh
 
 FALLBACK_TICKERS = [
     "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "AVGO", "TSLA", "LLY", "JPM",
@@ -95,7 +96,7 @@ BEAR_MARKET_MAX_PICKS = 3
 
 # Ball tizimi: "v1" (eski, 60% texnik + 40% fundamental) yoki "v2" (silliq texnik ball,
 # fundamental — filtr + hisobot/prognoz katalizatori). Backtest ikkalasini solishtiradi.
-SCORING_MODE = os.getenv("SCORING", "v1").strip().lower()
+SCORING_MODE = os.getenv("SCORING", "v5").strip().lower()
 V2_MIN_SCORE = float(os.getenv("V2_MIN_SCORE", "60"))
 # Bu sohalarda qarz tabiiy ravishda yuqori, shuning uchun qarz filtri qo'llanmaydi.
 HIGH_DEBT_SECTORS = {"Financial Services", "Financials", "Real Estate", "Utilities"}
@@ -114,6 +115,7 @@ class FundamentalMetrics:
     live_price: Optional[float] = None
     raw_sector: str = ""
     eps_surprise_pct: Optional[float] = None  # oxirgi hisobot: kutilgandan farq, %
+    extra: Optional[Dict] = None
     eps_revisions_net: Optional[int] = None  # 30 kunda prognozni oshirgan - tushirgan tahlilchilar
 
 
@@ -157,6 +159,13 @@ class CandidateResult:
     fund_ok: bool = True
     size_note: str = ""
     catalyst_note: str = ""
+    coverage: float = 0.0
+    halal: str = "Noma’lum"
+    news_score: float = 0.0
+    history_score: float = 0.0
+    market_score: float = 0.0
+    decision_reason: str = ""
+    price_date: str = ""
 
 
 def _extract_wiki_tickers(url: str, min_rows: int) -> Dict[str, str]:
@@ -212,7 +221,7 @@ def load_universe(universe: str = "all", sector_filter: str = "all") -> Tuple[Li
 
     if not ticker_sectors:
         print("Zaxira ro'yxatdan foydalanilmoqda (80 ta yirik aksiya), soha filtri qo'llanmaydi.")
-        return list(FALLBACK_TICKERS), "all"
+        return ([], sector_filter) if sector_filter != "all" else (list(FALLBACK_TICKERS), "all")
 
     sec_key = sector_filter.strip().lower()
     if sec_key != "all" and sec_key in SECTOR_FILTER_MAP:
@@ -220,7 +229,8 @@ def load_universe(universe: str = "all", sector_filter: str = "all") -> Tuple[Li
         filtered = [sym for sym, sec in ticker_sectors.items() if sec.lower() in allowed]
         if filtered:
             return sorted(filtered), sec_key
-        print(f"Ogohlantirish: '{sec_key}' sohasi bo'yicha aksiya topilmadi, barcha sohalar tekshiriladi.")
+        print(f"Ogohlantirish: {sec_key} sohasi bo‘yicha aksiya topilmadi.")
+        return [], sec_key
 
     return sorted(ticker_sectors.keys()), "all"
 
@@ -243,7 +253,7 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     avg_gain = gain.ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
     avg_loss = loss.ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
     rs = avg_gain / avg_loss.replace(0, np.nan)
-    data["RSI14"] = (100.0 - (100.0 / (1.0 + rs))).fillna(50.0)
+    data["RSI14"] = (100.0 - (100.0 / (1.0 + rs))).where(avg_loss != 0, np.where(avg_gain > 0, 100.0, 50.0)).fillna(50.0)
 
     prev_close = close.shift(1)
     tr = pd.concat(
@@ -586,6 +596,8 @@ def quick_backtest(
     v2_scores = (
         technical_score_v2_series(ind, rs_series, dist_52w_series(ind)) if SCORING_MODE == "v2" else None
     )
+    if SCORING_MODE == "v5":
+        return historical_v5(ind, technical_v5(ind, rs_series, dist_52w_series(ind)), max_hold_days, commission_pct)
     r_results: List[float] = []
     i = 200
     n = len(ind)
@@ -763,6 +775,7 @@ def fetch_fundamental(ticker: str) -> FundamentalMetrics:
 
         live_p = info.get("currentPrice") or info.get("regularMarketPrice")
         return FundamentalMetrics(
+            extra={k: info.get(k) for k in ("forwardPE", "trailingPE", "earningsGrowth", "revenueGrowth", "freeCashflow", "totalRevenue", "operatingMargins", "debtToEquity", "returnOnEquity", "pegRatio", "trailingPegRatio", "enterpriseToEbitda", "trailingEps", "forwardEps", "industry", "sector")},
             data_ok=bool(info),
             raw_sector=raw_sector,
             sector=sector,
@@ -856,7 +869,7 @@ def build_candidate(
     else:
         signal = "KUTISH"
 
-    close = float(fund.live_price) if (fund.live_price is not None and fund.live_price > 0) else float(last["Close"])
+    close = float(last["Close"]) if SCORING_MODE == "v5" else (float(fund.live_price) if (fund.live_price is not None and fund.live_price > 0) else float(last["Close"]))
     ema20 = float(last["EMA20"])
     atr = float(last["ATR14"])
     sl = round(close - 1.5 * atr, 2)
@@ -888,7 +901,7 @@ def build_candidate(
     else:
         e_str = f"YO'Q ({fund.days_to_earnings}k)"
 
-    return CandidateResult(
+    result = CandidateResult(
         ticker=ticker,
         sector=fund.sector,
         close=round(close, 2),
@@ -925,7 +938,45 @@ def build_candidate(
         fund_ok=fund.data_ok,
         catalyst_note=catalyst_note,
     )
+    if SCORING_MODE == "v5":
+        apply_v5(result, fund, df, size_mult)
+    return result
 
+
+
+def apply_v5(r, fund, df, size_mult):
+    f, coverage = fundamental_v5(fund)
+    r.fund_score, r.coverage = f, coverage
+    r.price_date = str(pd.Timestamp(df.index[-1]).date())
+    r.halal = halal_status(r.ticker)
+    r.history_score = round(min(100, max(0, (r.bt_profit_factor - 0.7) * 65)) * min(1, r.bt_trades / 30), 1)
+    r.market_score = round(size_mult * 100, 1)
+    r.news_score, news_note, known = news_context(r.ticker) if fund.extra is not None else (50.0, "Yangiliklar tekshirilmagan", False)
+    r.catalyst_note = news_note
+    r.total_score = round(.35*r.tech_score + .25*f + .15*r.history_score + .15*r.news_score + .10*r.market_score)
+    reasons = []
+    if not fund.data_ok or coverage < 75: reasons.append("fundamental ma’lumot yetarli emas")
+    if not r.earnings_known or fund.earnings_risk_15d: reasons.append("earnings sanasi noma’lum yoki yaqin")
+    if fundamental_filter_v2(fund): reasons.append(fundamental_filter_v2(fund))
+    if f < 50: reasons.append("fundamental ball past")
+    if r.bt_trades < 15 or r.bt_profit_factor < 1.2 or r.bt_win_rate < 40: reasons.append("tarixiy dalil zaif")
+    if not known or r.news_score < 40: reasons.append("yangilik xavfi yoki ma’lumot yo‘q")
+    if not data_fresh(df.index[-1]): reasons.append("narx eskirgan")
+    if size_mult <= 0: reasons.append("bozor ma’lumoti yo‘q")
+    if r.halal == "Mos emas" or (os.getenv("HALAL_REQUIRED", "true").lower() == "true" and r.halal != "Tasdiqlangan"): reasons.append("shariat tekshiruvi tasdiqlanmagan yoki mos emas")
+    if r.total_score < 70 or r.tech_score < 65: reasons.append("ball yetarli emas")
+    if r.stop_loss <= 0 or not r.stop_loss < r.entry_price < r.take_profit: reasons.append("risk darajalari noto‘g‘ri")
+    if reasons:
+        r.signal, r.quality_tier = "KUZATUV", "ZAXIRA"
+        r.shares = 0
+        r.position_value = r.risk_usd = 0.0
+        r.decision_reason = "; ".join(reasons)
+        r.entry_advice = "Savdo signali emas: " + r.decision_reason
+    else:
+        r.signal = "KUCHLI KIRISH"
+        r.decision_reason = "Majburiy filtrlar o‘tdi; keyingi sessiyada narxni qayta tekshiring"
+    r.fund_ok = coverage >= 75 and fund.data_ok
+    return r
 
 
 def _extract_yf_news_titles(tk, limit: int = 3) -> List[str]:
@@ -1107,7 +1158,9 @@ def build_telegram_messages(
         sep = "━━━━━━━━━━━━━━━\n" if not single_ticker else ""
         blocks.append(
             f"{sep}{prefix}{badge} <b>{safe_ticker}</b> · <i>{safe_sec}</i>{tier_note}\n"
-            f"Hozirgi narx: <b>${r.close:.2f}</b>  |  Ball: <b>{r.total_score}/100</b>{extra_single}\n"
+            f"Narx: <b>${r.close:.2f}</b> | Ball: <b>{r.total_score}/100</b>{extra_single}\n"
+            + (f"V5: T {r.tech_score} / F {r.fund_score} / Tarix {r.history_score:.0f} / Yangilik {r.news_score:.0f} / Bozor {r.market_score:.0f}\nMa’lumot: {r.coverage:.0f}% · Shariat: {html.escape(r.halal)} · Sana: {r.price_date}\n" if SCORING_MODE == "v5" else "")
+            + f"Holat: {html.escape(r.signal)}\n"
             f"📍 Kirish narxi: <b>{html.escape(r.entry_advice)}</b> (Tayanch: ${r.ema20_support:.2f})\n"
             f"🎯 Maqsad (Sotish): <b>${r.take_profit:.2f}</b> (+{r.target_pct:.1f}%)\n"
             f"🛡 Stopni nolga surish: <b>${r.breakeven_price:.2f}</b>\n"
@@ -1155,7 +1208,7 @@ def build_inline_keyboard(top_results: List[CandidateResult]) -> Dict:
 
     buy_buttons = []
     for r in top_results[:10]:
-        if r.shares <= 0:
+        if r.shares <= 0 or (SCORING_MODE == "v5" and r.signal != "KUCHLI KIRISH"):
             continue
         cb = f"buy:{r.ticker}:{(r.entry_price or r.close):.2f}:{r.stop_loss:.2f}:{r.take_profit:.2f}:{r.shares}"
         if len(cb.encode("utf-8")) <= 64:
@@ -1235,6 +1288,16 @@ def select_diversified_top(
     bear_market: bool = False,
 ) -> List[CandidateResult]:
     # Agar foydalanuvchi aniq bitta sohani tanlagan bo'lsa, sektor cheklovini olib tashlaymiz
+    if SCORING_MODE == "v5":
+        selected = []
+        counts = {}
+        for c in sorted(candidates, key=lambda r: r.total_score, reverse=True):
+            if c.signal != "KUCHLI KIRISH" or c.shares <= 0: continue
+            if counts.get(c.sector, 0) >= max_per_sector: continue
+            selected.append(c)
+            counts[c.sector] = counts.get(c.sector, 0) + 1
+            if len(selected) >= (min(top_n, BEAR_MARKET_MAX_PICKS) if bear_market else top_n): break
+        return selected
     effective_max = top_n if sector_filter != "all" else max_per_sector
 
     strict = [
@@ -1362,7 +1425,7 @@ def run_pipeline(
         price_map, demo_funds = generate_demo_universe()
     elif single:
         print(f"Bitta aksiya tekshirilmoqda: {single} + SPY/QQQ...")
-        price_map = download_prices_batched(sorted({single, "SPY", "QQQ"}), chunk_size=10)
+        price_map = download_prices_batched(sorted({single, "SPY", "QQQ"}), chunk_size=10, period="5y" if SCORING_MODE == "v5" else "18mo")
         demo_funds = {}
     else:
         tickers, sec_key = load_universe(universe, sec_key)
@@ -1370,16 +1433,26 @@ def run_pipeline(
         expected_count = len(tickers)
         fetch_list = sorted(set(tickers) | {"SPY", "QQQ"})
         print(f"Jami {len(tickers)} ta aksiya + SPY/QQQ yuklanmoqda ({universe}, soha: {sec_key})...")
-        price_map = download_prices_batched(fetch_list)
+        price_map = download_prices_batched(fetch_list, period="5y" if SCORING_MODE == "v5" else "18mo")
         demo_funds = {}
 
+    if SCORING_MODE == "v5" and not demo:
+        from zoneinfo import ZoneInfo
+        ny = datetime.now(ZoneInfo("America/New_York"))
+        price_map = {t: d[d.index.date < ny.date()] if ny.hour < 17 else d for t, d in price_map.items()}
+        price_map = {t: d for t, d in price_map.items() if len(d) >= 260 and data_fresh(d.index[-1])}
     market_code, size_mult, market_line = assess_market_regime(price_map)
+    if SCORING_MODE == "v5" and not {"SPY","QQQ"}.issubset(price_map):
+        size_mult = 0.0
+        market_line += "\n⚠️ SPY/QQQ ma’lumoti yetarli emas; savdo bloklandi."
     spy_ret20, spy_ret60 = compute_spy_returns(price_map)
     print(f"Bozor holati: {market_code} (hajm koeffitsienti: {size_mult:.2f}, SPY 20k: {spy_ret20:+.1f}%), ball tizimi: {SCORING_MODE}")
 
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_ids = resolve_target_chat_ids()
 
+    if not np.isfinite(capital) or capital <= 0 or not np.isfinite(risk_pct) or not 0 < risk_pct <= .05 or not 1 <= top_n <= 20:
+        raise ValueError("Kapital, risk (0–5%) yoki TOP soni noto‘g‘ri")
     if single:
         df = price_map.get(single)
         if df is None or len(df) < 50:
@@ -1397,7 +1470,9 @@ def run_pipeline(
         ind = compute_indicators(df)
         last = ind.iloc[-1]
         rs_vs_spy, dist_52w = compute_relative_strength(df, spy_ret20, spy_ret60)
-        if SCORING_MODE == "v2":
+        if SCORING_MODE == "v5":
+            t_score = int(round(float(technical_v5(ind, rolling_rs_vs_spy(ind, price_map.get("SPY")), dist_52w_series(ind)).iloc[-1])))
+        elif SCORING_MODE == "v2":
             t_score = technical_score_v2_last(df, price_map.get("SPY"))
         else:
             t_score = score_technical(last, rs_vs_spy=rs_vs_spy, dist_52w=dist_52w)
@@ -1427,7 +1502,10 @@ def run_pipeline(
             rs_vs_spy, dist_52w = compute_relative_strength(df, spy_ret20, spy_ret60)
             if dist_52w < -25.0:
                 continue
-            if SCORING_MODE == "v2":
+            if SCORING_MODE == "v5":
+                t_score = int(round(float(technical_v5(ind, rolling_rs_vs_spy(ind, price_map.get("SPY")), dist_52w_series(ind)).iloc[-1])))
+                min_tech = 65
+            elif SCORING_MODE == "v2":
                 t_score = technical_score_v2_last(df, price_map.get("SPY"))
                 min_tech = V2_MIN_SCORE
             else:
