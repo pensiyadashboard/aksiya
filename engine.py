@@ -148,6 +148,12 @@ def fee_risk(entry: float, stop: float, shares: float, costs: Costs, slip_on_ent
     return costs.commission(entry, shares) + costs.commission(stop, shares) + slip
 
 
+def exit_cost(stop: float, shares: float, costs: Costs) -> float:
+    """Ochiq pozitsiyani stopda yopishning qolgan xarajati ($): chiqish komissiyasi + slippage.
+    Kirish komissiyasi allaqachon to'langan, shuning uchun ochiq risk hisobiga kirmaydi."""
+    return costs.commission(stop, shares) + stop * costs.slippage_pct * shares if shares > 0 else 0.0
+
+
 def size_position(entry: float, stop: float, risk_budget: float, cash_available: float,
                   cfg: EngineConfig, slip_on_entry: bool = True) -> Tuple[float, str]:
     """(dona, sabab). Dona: risk budjeti va naqd pulga sig'adigan eng katta son (xarajatlar bilan).
@@ -202,6 +208,20 @@ def limit_fill(limit: float, o: float, low: float) -> Optional[float]:
     if low is None or math.isnan(low) or low > limit:
         return None
     return min(o, limit) if (o is not None and not math.isnan(o)) else limit
+
+
+def buy_fill(raw: float, costs: Costs, limit: Optional[float] = None) -> float:
+    """Kirish narxi (slippage bilan). Limit buyurtma hech qachon limitdan qimmat bajarilmaydi:
+    slippage faqat limitgacha yomonlashtiradi (min(raw*(1+s), limit)). Komissiya alohida."""
+    p = costs.buy_price(raw)
+    return min(p, limit) if limit is not None else p
+
+
+def exit_fill(raw: float, reason: str, target: float, costs: Costs) -> float:
+    """Chiqish narxi (slippage bilan). Maqsad — sotish limiti: maqsaddan arzon bajarilmaydi
+    (max(raw*(1-s), maqsad)). Stop/breakeven/muddat — market: to'liq slippage."""
+    p = costs.sell_price(raw)
+    return max(p, target) if reason.startswith("maqsad") else p
 
 
 @dataclass

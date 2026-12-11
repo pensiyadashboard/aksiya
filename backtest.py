@@ -246,6 +246,11 @@ class Params:
     # Kirish kunining shamini ham tekshirish (paper jurnal bilan bir xil). Eski kod buni o'tkazib
     # yuborardi: kirish kunidagi stop ko'rinmasdi va muddat 1 kun kech hisoblanardi.
     entry_day_check: bool = True
+    # Bot bilan bir xil bajarilish (2a review): stop/breakeven/maqsad signal narxidan (market: signal kuni
+    # yopilishi, limit: limit narxi), skaner va paper jurnaldagi kabi; ochilish stopdan past bo'lsa savdo
+    # bekor; limit buyurtma signaldan keyingi birinchi kundan faol (paper jurnal kabi, jami limit_valid_days kun).
+    # False — eski xatti-harakat (darajalar haqiqiy ochilishdan, limit bir kun kech) golden testlar uchun.
+    bot_parity: bool = True
 
     def engine_cfg(self) -> "engine.EngineConfig":
         return engine.EngineConfig(
@@ -303,9 +308,12 @@ class Result:
     skipped: Dict[str, int] = field(default_factory=dict)
 
 
-def _open_risk(positions: List[Position]) -> float:
-    """Ochiq risk: narx farqi + (risk xarajatlar bilan hisoblansa) stopdagi xarajatlar."""
-    return sum(max(p.entry - p.active_stop, 0.0) * p.shares + p.fee_risk for p in positions)
+def _open_risk(positions: List[Position], costs: Optional["engine.Costs"] = None) -> float:
+    """Ochiq risk: narx farqi + (risk xarajatlar bilan hisoblansa) stopdagi QOLGAN xarajat (chiqish
+    komissiyasi + slippage; kirish komissiyasi to'langan). paper_journal.exposure_from_journal bilan bir xil."""
+    return sum(max(p.entry - p.active_stop, 0.0) * p.shares
+               + (engine.exit_cost(p.active_stop, p.shares, costs) if (costs is not None and p.fee_risk) else 0.0)
+               for p in positions)
 
 
 def simulate(panel: Panel, p: Params) -> Result:
@@ -323,7 +331,7 @@ def simulate(panel: Panel, p: Params) -> Result:
 
     def close_pos(pos: Position, raw_price: float, i: int, reason: str) -> None:
         nonlocal cash
-        price = costs.sell_price(raw_price)
+        price = engine.exit_fill(raw_price, reason, pos.target, costs)  # maqsad = sotish limiti
         fees = costs.round_trip(pos.entry, price, pos.shares)
         pnl = (price - pos.entry) * pos.shares - fees
         cash += price * pos.shares - costs.commission(price, pos.shares)
@@ -334,26 +342,41 @@ def simulate(panel: Panel, p: Params) -> Result:
                   pnl / planned if pos.shares else 0.0, reason)
         )
 
-    def open_pos(j: int, raw_price: float, atr: float, i: int, risk_budget: float, at_open: bool = True) -> bool:
+    def open_pos(j: int, raw_price: float, atr: float, i: int, risk_budget: float, at_open: bool = True,
+                 anchor: Optional[float] = None, limit: Optional[float] = None) -> bool:
         nonlocal cash
-        price = costs.buy_price(raw_price)
-        stop = raw_price - p.stop_atr * atr
+        # Limit buyurtma limitdan qimmat bajarilmaydi (engine.buy_fill).
+        price = engine.buy_fill(raw_price, costs, limit)
+        base = anchor if (p.bot_parity and anchor is not None) else raw_price
+        stop = base - p.stop_atr * atr
+        if price <= stop:  # ochilish stopdan past: paper jurnaldagi kabi bekor
+            skipped["gap stopdan past"] = skipped.get("gap stopdan past", 0) + 1
+            return False
         risk_ps = max(price - stop, 0.01)
         equity_now = cash + sum(
             pos.shares * (panel.close[i - 1, pos.j] if not math.isnan(panel.close[i - 1, pos.j]) else pos.entry)
             for pos in positions
         )
-        port_risk_left = equity_now * p.max_portfolio_risk_pct * panel.regime_mult[i - 1] - _open_risk(positions)
-        # price allaqachon slippage bilan (haqiqiy fill) -> slip_on_entry=False.
-        shares, why = engine.size_position(price, price - risk_ps, min(risk_budget, max(port_risk_left, 0.0)), cash, cfg,
-                                           slip_on_entry=False)
+        port_risk_left = equity_now * p.max_portfolio_risk_pct * panel.regime_mult[i - 1] - _open_risk(positions, costs)
+        budget = min(risk_budget, max(port_risk_left, 0.0))
+        if p.bot_parity and anchor is not None:
+            # Bot kabi: xarajat/risk chegarasi va dona soni SIGNAL narxida (skaner), bajarilishda faqat
+            # budjet/naqdga sig'diriladi (paper jurnal kabi; bajarilishda saralash = tanlov xatosi).
+            shares, why = engine.size_position(base, stop, budget, cash, cfg)
+            if shares > 0:
+                fit, _ = engine.size_position(price, stop, budget, cash, replace(cfg, max_cost_risk=None),
+                                              slip_on_entry=False)
+                shares = min(shares, fit)
+        else:
+            # price allaqachon slippage bilan (haqiqiy fill) -> slip_on_entry=False.
+            shares, why = engine.size_position(price, price - risk_ps, budget, cash, cfg, slip_on_entry=False)
         if shares <= 0:
             if why and "xarajat" in why:
                 skipped["xarajat/risk"] = skipped.get("xarajat/risk", 0) + 1
             return False
         cash -= price * shares + costs.commission(price, shares)
-        pos = Position(j, panel.tickers[j], price, shares, stop, raw_price + p.be_atr * atr,
-                       raw_price + p.target_atr * atr, i, risk_ps, active_stop=stop,
+        pos = Position(j, panel.tickers[j], price, shares, stop, base + p.be_atr * atr,
+                       base + p.target_atr * atr, i, risk_ps, active_stop=stop,
                        fee_risk=engine.fee_risk(price, price - risk_ps, shares, costs, slip_on_entry=False)
                        if p.risk_includes_costs else 0.0)
         if p.entry_day_check:
@@ -388,14 +411,21 @@ def simulate(panel: Panel, p: Params) -> Result:
             positions = still
 
             # 2) Limit buyurtmalar
+            # bot_parity: buyurtma yaratilgan kuni ham faol -> jami limit_valid_days kun (paper bilan bir xil).
+            horizon = p.limit_valid_days - (1 if p.bot_parity else 0)
+
+            def try_fill(od: Pending) -> bool:
+                fill = engine.limit_fill(od.limit, panel.open[i, od.j], panel.low[i, od.j])
+                if fill is None:
+                    return False
+                o_i = panel.open[i, od.j]
+                open_pos(od.j, fill, od.atr, i, od.shares_budget_risk,
+                         at_open=not math.isnan(o_i) and o_i <= od.limit, anchor=od.limit, limit=od.limit)
+                return True
+
             keep: List[Pending] = []
             for od in pending:
-                fill = engine.limit_fill(od.limit, panel.open[i, od.j], panel.low[i, od.j])
-                if fill is not None:
-                    o_i = panel.open[i, od.j]
-                    open_pos(od.j, fill, od.atr, i, od.shares_budget_risk,
-                             at_open=not math.isnan(o_i) and o_i <= od.limit)
-                elif i - od.created_idx < p.limit_valid_days:
+                if not try_fill(od) and i - od.created_idx < horizon:
                     keep.append(od)
             pending = keep
 
@@ -417,10 +447,12 @@ def simulate(panel: Panel, p: Params) -> Result:
                         continue
                     dist_pct = (close_k - ema) / ema * 100.0 if ema > 0 else 0.0
                     if dist_pct <= 2.0:
-                        open_pos(j, panel.open[i, j], atr, i, risk_budget)
+                        open_pos(j, panel.open[i, j], atr, i, risk_budget, anchor=close_k)
                     else:
                         zone_high = min(close_k, max(ema * 1.015, close_k - 0.15 * atr))
-                        pending.append(Pending(j, panel.tickers[j], zone_high, atr, risk_budget, i))
+                        od = Pending(j, panel.tickers[j], zone_high, atr, risk_budget, i)
+                        if not (p.bot_parity and try_fill(od)) and (horizon > 0 or not p.bot_parity):
+                            pending.append(od)
 
         # 4) Kun oxiridagi kapital (mark-to-market)
         mtm = 0.0
@@ -637,7 +669,7 @@ def main() -> None:
     )
     if args.legacy_engine:
         cfg = engine.LEGACY
-        params = replace(params, entry_day_check=False)
+        params = replace(params, entry_day_check=False, bot_parity=False)
     else:
         cfg = engine.EngineConfig.from_env(commission_env="BT_COMMISSION_PCT", slippage_env="BT_SLIPPAGE_PCT")
         params = replace(params, min_commission=cfg.costs.min_commission, slippage_pct=cfg.costs.slippage_pct,

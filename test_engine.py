@@ -267,7 +267,8 @@ def demo_panel():
 @pytest.mark.parametrize("key", sorted(GOLDEN))
 def test_backtest_legacy_regression(demo_panel, key):
     sc, variant = key
-    prm = bt.Params(scoring=sc, min_score=bt.default_min_score(sc), entry_day_check=False)
+    prm = bt.Params(scoring=sc, min_score=bt.default_min_score(sc), entry_day_check=False,
+                     bot_parity=False)
     if variant:
         from dataclasses import replace
         prm = replace(prm, commission_pct=0.002, top_n=5)
@@ -299,7 +300,7 @@ def test_paper_min_commission_in_pnl(monkeypatch):
     monkeypatch.setattr(pj, "MIN_COMMISSION_USD", 2.0)
     e = {"ticker": "A", "fill": 100.0, "stop": 95.0, "shares": 10}
     pj._close(e, 110.0, "2026-01-05", "maqsad")
-    assert e["pnl"] == pytest.approx(100 - 4.0) and e["r_multiple"] == pytest.approx(96 / 50)
+    assert e["pnl"] == pytest.approx(100 - 4.0) and e["r_multiple"] == pytest.approx(96 / (50 + 4.0), abs=1e-3)  # R maxraji xarajatlar bilan
 
 
 def test_paper_fractional_validation(monkeypatch):
@@ -332,7 +333,8 @@ def test_backtest_limit_fill_day_chronology():
     # Signal kuni narx EMA dan uzoq -> limit; keyingi kun ochilish limitdan yuqori, kun ichida limitga tushadi,
     # yuqori breakeven darajasidan oshgan (lekin fill'dan oldin bo'lishi mumkin). Keyingi kun kirishga qaytadi.
     n_warm = 3
-    rows = [(110, 110.5, 109.5, 110)] * n_warm + [(110, 110.5, 109.5, 110), (111, 116, 108, 112), (110, 111, 109, 110)]
+    # Signal kuni (limit allaqachon faol) past 109.8 > limit -> bajarilmaydi; keyingi kun bajariladi.
+    rows = [(110, 110.5, 109.5, 110)] * n_warm + [(110, 110.5, 109.8, 110), (111, 116, 108, 112), (110, 111, 109, 110)]
     dates = pd.bdate_range("2026-01-01", periods=len(rows))
     arr = np.array(rows, float)
     col = lambda k: arr[:, k:k + 1]  # noqa: E731
@@ -364,10 +366,23 @@ def test_backtest_pnl_equals_cash_change(demo_panel):
 
 # (5) Ochiq risk xarajatlarni ham o'z ichiga oladi
 def test_open_risk_includes_fees():
+    # Qolgan xarajat: chiqish komissiyasi (min $2) + slippage; kirish komissiyasi to'langan.
+    c = engine.Costs(0.001, 2.0, 0.0005)
     pos = bt.Position(0, "A", 100.0, 10, 95.0, 105.0, 110.0, 0, 5.0, active_stop=95.0, fee_risk=2.5)
-    assert bt._open_risk([pos]) == pytest.approx(52.5)
+    assert bt._open_risk([pos], c) == pytest.approx(50 + 2.0 + 95 * 0.0005 * 10)
     pos.active_stop = 100.0
-    assert bt._open_risk([pos]) == pytest.approx(2.5)
+    assert bt._open_risk([pos], c) == pytest.approx(2.0 + 100 * 0.0005 * 10)
+    # paper jurnal bilan bir xil
+    pj_e = {"ticker": "A", "status": "open", "fill": 100.0, "active_stop": 100.0, "shares": 10}
+    old = (pj.COMMISSION_PCT, pj.MIN_COMMISSION_USD, pj.SLIPPAGE_PCT)
+    pj.COMMISSION_PCT, pj.MIN_COMMISSION_USD, pj.SLIPPAGE_PCT = 0.001, 2.0, 0.0005
+    try:
+        assert pj.exposure_from_journal({"entries": [pj_e]}).risk == pytest.approx(bt._open_risk([pos], c))
+    finally:
+        pj.COMMISSION_PCT, pj.MIN_COMMISSION_USD, pj.SLIPPAGE_PCT = old
+    # LEGACY (fee_risk=0): faqat narx farqi
+    pos.active_stop, pos.fee_risk = 95.0, 0.0
+    assert bt._open_risk([pos], c) == pytest.approx(50.0)
 
 
 def test_backtest_portfolio_risk_cap_with_fees(demo_panel):

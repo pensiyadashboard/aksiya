@@ -40,7 +40,8 @@ from state_store import StateError
 LIMIT_VALID_DAYS = 3
 MAX_HOLD_DAYS = 15
 COMMISSION_PCT = float(os.getenv("PAPER_COMMISSION_PCT") or os.getenv("COMMISSION_PCT") or "0.1") / 100.0
-SLIPPAGE_PCT = float(os.getenv("PAPER_SLIPPAGE_PCT", "0.05")) / 100.0
+# Slippage zanjiri engine.EngineConfig.from_env bilan bir xil: SLIPPAGE_PCT -> PAPER_SLIPPAGE_PCT -> 0.05.
+SLIPPAGE_PCT = float(os.getenv("SLIPPAGE_PCT", "").strip() or os.getenv("PAPER_SLIPPAGE_PCT", "").strip() or "0.05") / 100.0
 # Umumiy dvigatel: minimal komissiya va kasr aksiya (egasi sozlaydi, standart: $0, yo'q).
 MIN_COMMISSION_USD = engine._env_float("MIN_COMMISSION_USD", 0.0)
 FRACTIONAL = engine._env_bool("FRACTIONAL_SHARES", False)
@@ -221,9 +222,11 @@ def exposure_from_journal(journal: Dict) -> Exposure:
             ex.value += e["reserved_cash"]
             ex.risk += e["reserved_risk"]
         else:
-            fill, stop = e["fill"], e["active_stop"]
-            ex.value += e["shares"] * fill * (1 + COMMISSION_PCT)
-            ex.risk += e["shares"] * (max(fill - stop, 0.0) + stop * (COMMISSION_PCT + SLIPPAGE_PCT))
+            fill, stop, n = e["fill"], e["active_stop"], e["shares"]
+            c = costs()
+            ex.value += n * fill + c.commission(fill, n)
+            # Qolgan risk: narx farqi + chiqish xarajati (minimal komissiya bilan); backtest._open_risk bilan bir xil.
+            ex.risk += n * max(fill - stop, 0.0) + engine.exit_cost(stop, n, c)
     return ex
 
 
@@ -345,18 +348,20 @@ def _close(e: Dict, price: float, when, reason: str) -> None:
     import pandas as pd
     COSTS = costs()
 
-    exit_px = COSTS.sell_price(price)
+    exit_px = engine.exit_fill(price, reason, float(e.get("target", price)), COSTS)  # maqsad = sotish limiti
     fill = e["fill"]
     n = e["shares"]
     fees = COSTS.round_trip(fill, exit_px, n)  # minimal komissiya buyurtma boshiga
     risk_ps = max(fill - e["stop"], 0.01)
     pnl = (exit_px - fill) * n - fees
+    # R maxraji backtest bilan bir xil: rejalashtirilgan to'liq risk (narx farqi + stopdagi xarajatlar).
+    planned = risk_ps * n + engine.fee_risk(fill, fill - risk_ps, n, COSTS, slip_on_entry=False)
     e.update(
         status="closed",
         exit=round(exit_px, 4),
         exit_date=str(pd.Timestamp(when).date()),
         exit_reason=reason,
-        r_multiple=round(pnl / (risk_ps * n), 3) if n else 0.0,
+        r_multiple=round(pnl / planned, 3) if n else 0.0,
         pnl=round(pnl, 2),
     )
 
@@ -391,15 +396,15 @@ def update_outcomes(journal: Dict, price_map: Dict[str, pd.DataFrame]) -> int:
             if e["status"] == "pending":
                 e["bars_waited"] = e.get("bars_waited", 0) + 1
                 if e["order"] == "market":
-                    fill = o
+                    fill = engine.buy_fill(o, costs())
                 elif l <= e["entry"]:
-                    fill = min(o, e["entry"])
+                    # Limit: hech qachon limitdan qimmat emas (slippage limitgacha cheklanadi).
+                    fill = engine.buy_fill(min(o, e["entry"]), costs(), limit=e["entry"])
                 else:
                     if e["bars_waited"] >= LIMIT_VALID_DAYS:
                         e.update(status="expired", exit_reason="limit bajarilmadi")
                         break
                     continue
-                fill *= 1 + SLIPPAGE_PCT
                 if fill <= e["stop"]:
                     e.update(status="cancelled", exit_reason="ochilish stopdan past (gap)")
                     break

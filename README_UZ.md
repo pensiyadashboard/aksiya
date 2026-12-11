@@ -161,6 +161,12 @@ Settings → Secrets and variables → Actions → **Variables** bo'limida o'zga
 | `FRACTIONAL_SHARES` | kasr aksiya (broker qo'llasa) | false |
 | `MIN_DOLLAR_VOLUME` | 20 kunlik o'rtacha kunlik savdo hajmi, $ | 20000000 |
 | `MAX_COST_RISK_PCT` | xarajat riskning necha foizidan oshsa savdo o'tkazib yuboriladi (0 = o'chiq) | 10 |
+| `SLIPPAGE_PCT` | slippage, % (har tomonga; skaner, paper va backtest uchun bitta) | 0.05 |
+
+Bajarilish qoidalari (hammasida bir xil): sotib olish limiti hech qachon limit narxidan qimmat bajarilmaydi,
+maqsad (sotish limiti) maqsaddan arzon bajarilmaydi; stop, breakeven va muddat chiqishlari market deb
+olinadi (to'liq slippage). Komissiya narxdan alohida hisoblanadi. Stop, breakeven va maqsad signal kunidagi
+darajalarda qoladi (Telegram'da ko'rsatilgani); ochilish stopdan past bo'lsa savdo bekor qilinadi.
 
 Kapital va risk foizi workflow'ni qo'lda ishga tushirishda kiritiladi.
 
