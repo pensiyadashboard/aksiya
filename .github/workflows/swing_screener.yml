@@ -42,7 +42,7 @@ on:
         required: false
         default: 'v5'
 
-# Workflow faqat o'qiydi; "actions: write" pastdagi cron'ni faol saqlash qadami uchun.
+# "actions: write": cron'ni faol saqlash va eski jurnal keshlarini tozalash uchun.
 permissions:
   contents: read
   actions: write
@@ -66,6 +66,21 @@ jobs:
           cache: 'pip'
       - name: Kutubxonalarni o'rnatish
         run: pip install -r requirements.txt
+
+      # Haqiqiy portfel (bot holati) faqat o'qiladi: skaner uni hech qachon saqlamaydi.
+      - name: Portfel holatini o'qish uchun tiklash
+        uses: actions/cache/restore@v5
+        with:
+          path: bot_state/state.enc
+          key: bot-state-enc-${{ github.run_id }}
+          restore-keys: bot-state-enc-
+
+      - name: Paper jurnalni tiklash
+        uses: actions/cache/restore@v5
+        with:
+          path: paper_state/journal.enc
+          key: paper-journal-${{ github.run_id }}
+          restore-keys: paper-journal-
       - name: Aksiyalarni skrinning qilish va Telegram ga yuborish
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -82,7 +97,27 @@ jobs:
           HALAL_REQUIRED: 'false'
           HALAL_VERIFIED_JSON: ${{ secrets.HALAL_VERIFIED_JSON }}
           SCORING: ${{ github.event.inputs.scoring || vars.SCORING || 'v5' }}
+          # Standart: paper. LIVE faqat repo o'zgaruvchisi TRADING_MODE=live va portfel holati yangi bo'lsa.
+          TRADING_MODE: ${{ vars.TRADING_MODE || 'paper' }}
+          STATE_KEY: ${{ secrets.STATE_KEY }}
         run: python -u scanner.py
+
+      - name: Paper jurnalni saqlash (shifrlangan)
+        if: always() && hashFiles('paper_state/journal.enc') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: paper_state/journal.enc
+          key: paper-journal-${{ github.run_id }}
+
+      - name: Eski jurnal nusxalarini tozalash (oxirgi 10 tasi qoladi)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          ids=$(gh api "repos/$REPO/actions/caches?key=paper-journal-&sort=created_at&direction=desc&per_page=100" --jq '.actions_caches[10:][].id')
+          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
 
       # Public repoda 60 kun commit bo'lmasa GitHub jadvalli (cron) workflow'larni
       # o'chirib qo'yadi. Har ishga tushganda workflow'ni qayta "yoqib" qo'yamiz.

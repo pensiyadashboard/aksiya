@@ -134,7 +134,28 @@ tugmani bosganingizdan keyin javob odatda 10–15 daqiqa ichida keladi (GitHub j
 - Ochiq savdolar narxi har safar tekshiriladi: 🛡 Stopni nolga surish, 🎯 Maqsad yoki 🛑 Stop-Loss darajasiga yetsa, bir martalik xabar keladi.
 - Buyruqlar: `/portfel`, `/sotildi NVDA`, `/narx NVDA 182.40` (haqiqiy kirish narxingiz), `/yordam`.
 - Faqat `TELEGRAM_CHAT_ID` dagi chat(lar)dan kelgan bosishlar qabul qilinadi.
-- Portfel holati GitHub Actions keshida saqlanadi (repo'ga commit qilinmaydi, shuning uchun ochiq repo'da ham ko'rinmaydi).
-  Bot workflow'i 7 kundan ortiq o'chirib qo'yilsa, kesh o'chib ketishi va portfel tozalanishi mumkin.
-- Qo'shimcha secret kerak emas: mavjud `TELEGRAM_BOT_TOKEN` va `TELEGRAM_CHAT_ID` ishlatiladi.
+- Portfel holati GitHub Actions keshida **shifrlangan** holda saqlanadi (AES-256-GCM, `bot_state/state.enc`).
+  Public repoda kesh begonalarga ko'rinishi mumkin, shuning uchun ochiq matn keshga tushmaydi. Eski ochiq
+  `state.json` birinchi ishga tushishda shifrlanadi, eski ochiq keshlar o'chiriladi. Oxirgi 5 nusxa zaxira sifatida qoladi.
+  Bot workflow'i 7 kundan ortiq o'chirib qo'yilsa, kesh o'chib ketishi mumkin.
+- **Kerakli secret: `STATE_KEY`.** Yaratish: `python state_store.py --new-key` (yoki
+  `python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"`), natijani
+  Settings → Secrets and variables → Actions → New repository secret → `STATE_KEY` ga qo'ying.
+  Kalit yo'qolsa, shifrlangan portfel va jurnalni ochib bo'lmaydi. Kalit yo'q yoki holat buzilgan bo'lsa, bot
+  hech narsani qayta ishlamaydi va holatga tegmaydi (fail-closed).
+
+## Paper rejim va jurnal
+
+Hozircha skaner standart bo'yicha **PAPER** rejimida ishlaydi: Telegram'dagi ro'yxat savdo tavsiyasi emas,
+«📥 Olindi» tugmalari chiqmaydi. Har bir skanerda:
+
+- tanlangan signallar va rad etilganlar (sabablari, ballar, signal kunidagi hisobot sanasi bilan) jurnalga yoziladi;
+- avvalgi virtual savdolar yangi kunlik barlar bo'yicha yangilanadi: keyingi ochilish yoki limit narxi, gap,
+  avval stop (konservativ), maqsad, 15 kunlik muddat, komissiya va slippage hisobga olinadi;
+- bir ticker ochiq yoki kutilayotgan bo'lsa, unga yangi buyurtma berilmaydi; mavjud pozitsiyalar qiymati va riski
+  kapital/risk limitidan ayriladi;
+- jurnal shifrlangan holda keshda saqlanadi, CSV nusxasi Telegram'ga yuboriladi.
+
+LIVE rejim faqat repo o'zgaruvchisi `TRADING_MODE=live` bo'lsa **va** bot portfel holati mavjud, ochiladigan va
+yangi (3 soatdan eski emas) bo'lsa ishlaydi. Aks holda skaner avtomatik PAPER rejimga o'tadi va sababini yozadi.
 - Diqqat: shu bot tokeni boshqa joyda webhook yoki boshqa bot dasturi bilan ishlatilmasligi kerak.

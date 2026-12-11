@@ -31,9 +31,20 @@ jobs:
           python-version: '3.12'
 
       - name: Kutubxonani o'rnatish
-        run: pip install --quiet "requests>=2.31.0"
+        run: pip install --quiet "requests>=2.31.0" "cryptography>=46,<52"
 
-      - name: Portfel holatini tiklash
+      - name: Portfel holatini tiklash (shifrlangan)
+        id: restore_enc
+        uses: actions/cache/restore@v5
+        with:
+          path: bot_state/state.enc
+          key: bot-state-enc-${{ github.run_id }}
+          restore-keys: bot-state-enc-
+
+      # Bir martalik migratsiya: shifrlangan holat hali yo'q bo'lsa, eski ochiq holatni
+      # tiklaymiz; bot.py uni shifrlaydi va ochiq faylni o'chiradi.
+      - name: Eski (shifrlanmagan) holatni tiklash
+        if: steps.restore_enc.outputs.cache-matched-key == ''
         uses: actions/cache/restore@v5
         with:
           path: bot_state
@@ -44,26 +55,36 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Portfel holatini shifrlash kaliti (python state_store.py --new-key)
+          STATE_KEY: ${{ secrets.STATE_KEY }}
         run: python -u bot.py
 
       - name: Portfel holatini saqlash
-        if: always() && hashFiles('bot_state/state.json') != ''
+        # Faqat shifrlangan fayl saqlanadi; ochiq state.json keshga tushmaydi.
+        if: always() && hashFiles('bot_state/state.enc') != ''
         uses: actions/cache/save@v5
         with:
-          path: bot_state
-          key: bot-state-${{ github.run_id }}
+          path: bot_state/state.enc
+          key: bot-state-enc-${{ github.run_id }}
 
       - name: Eski holat nusxalarini tozalash
         if: always()
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          ids=$(gh api "repos/${{ github.repository }}/actions/caches?key=bot-state-&sort=created_at&direction=desc&per_page=100" \
-            --jq '.actions_caches[5:][].id')
-          for id in $ids; do
-            gh api -X DELETE "repos/${{ github.repository }}/actions/caches/$id" >/dev/null || true
+          list() { gh api "repos/$REPO/actions/caches?key=$1&sort=created_at&direction=desc&per_page=100" --jq "$2"; }
+          # Shifrlangan holatning eng yangi 5 nusxasi saqlanadi (zaxira).
+          for id in $(list bot-state-enc- '.actions_caches[5:][].id'); do
+            gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true
           done
+          # Shifrlangan nusxa paydo bo'lgandan keyin eski ochiq keshlar butunlay o'chiriladi.
+          if [ -n "$(list bot-state-enc- '.actions_caches[0].id')" ]; then
+            for id in $(list bot-state- '[.actions_caches[] | select(.key | startswith("bot-state-enc-") | not)][].id'); do
+              gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true
+            done
+          fi
 
       # Public repoda 60 kun commit bo'lmasa GitHub jadvalli workflow'larni o'chiradi.
       - name: Jadvalni faol saqlash
