@@ -27,3 +27,16 @@ def test_regime_cash_zero_and_extra():
     assert (rr["ret"] == 0).sum() >= (r["ret"] == 0).sum()
     e = rh.extra(r)
     assert e["worst"] <= r["ret"].mean() * 100 and 0 <= e["loss_share"] <= 100
+
+
+def test_regime_beat_random_excludes_cash_periods():
+    import numpy as np
+    pm = hs.demo_map(n_days=900, n=40, seed=9)
+    p = hs.Panel(pm)
+    sc = rh.cand_scores(p)["mom6_1"]
+    rows = rh.run_all(p, pm, {"u": None}, {"m": (sc, 15, True)}, None)
+    r = [x for x in rows if x["window"] == "10y"][0]["s"]
+    base = hs.run_horizon(p, sc, 15, None, np.random.default_rng(12345))
+    reg = rh.regime_adjust(base, p)
+    inv = reg[~reg["cash"]]
+    assert abs(r["beat_random_median"] - (inv["ret"] > inv["rand_med"]).mean() * 100) < 1e-9

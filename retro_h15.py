@@ -40,6 +40,7 @@ def regime_adjust(r: pd.DataFrame, p: "hs.Panel") -> pd.DataFrame:
     reg = (p.spy_c > p.spy_c.rolling(200, min_periods=200).mean())
     on = reg.reindex(r["decision"]).fillna(False).to_numpy()
     out = r.copy()
+    out["cash"] = ~on
     out.loc[~on, ["ret", "rand_med"]] = 0.0
     out.loc[~on, "hit_stock"] = 0.0
     return out
@@ -67,6 +68,11 @@ def run_all(p, pm, mem_map, h_map, cand):
             for wname, yrs in (("10y", None), ("5y", 5)):
                 w = window(r, yrs)
                 s = hs.summarize(w, h)
+                if "cash" in w.columns and (~w["cash"]).any():
+                    # naqd davrlarda tasodifiy baza yo'q (0 = 0 teng): "tasodifiydan yaxshi" faqat investitsiyadagi davrlar bo'yicha
+                    inv = w[~w["cash"]]
+                    s["beat_random_median"] = float((inv["ret"] > inv["rand_med"]).mean() * 100)
+                    s["cash_share"] = float(w["cash"].mean() * 100)
                 if s.get("n", 0) == 0:
                     continue
                 s.update(extra(w))
