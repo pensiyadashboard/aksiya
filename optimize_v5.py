@@ -23,7 +23,7 @@ def main():
         raise ValueError('Insufficient history')
     train=slice_panel(p,0,cut)
     test=slice_panel(p,cut-260,len(p.dates))
-    base=b.Params(scoring='v5',min_score=65)
+    base=b.Params(scoring='v5',min_score=b.default_min_score('v5'))
     rows=[]
     for score,stop,ratio,hold,bear in product([65,70,75,80,85],[1.5,2.0],[1.5,2.0],[5,10,15,20,30],[0,3]):
         prm=replace(base,min_score=score,stop_atr=stop,be_atr=stop,target_atr=stop*ratio,max_hold_days=hold,bear_max_picks=bear)

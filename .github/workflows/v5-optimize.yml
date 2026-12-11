@@ -1,10 +1,16 @@
 name: V5 parameter validation
+# Qo'lda ishga tushirish: Actions -> workflow -> Run workflow (branch: main).
 on:
   push:
     branches: [v5-analysis-upgrade]
     paths: ['optimize_v5.py', '.github/workflows/v5-optimize.yml']
+  workflow_dispatch:
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   optimize:
     runs-on: ubuntu-latest
@@ -16,7 +22,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python optimize_v5.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: optimization-train
           path: optimization_train.csv
