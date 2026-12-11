@@ -681,7 +681,7 @@ def enrich_with_gemini_ai(top_results: List[CandidateResult], api_key: str) -> N
             "analyst_rating": rec_key,
             "news": titles,
         })
-        if not api_key and target_price:
+        if target_price:
             diff_pct = ((float(target_price) - r.close) / r.close) * 100.0
             r.ai_summary = f"Tahlilchilar o'rtacha maqsadi: ${float(target_price):.2f} ({diff_pct:+.1f}%)"
 
@@ -696,37 +696,46 @@ def enrich_with_gemini_ai(top_results: List[CandidateResult], api_key: str) -> N
         "Faqat JSON formatda qaytar: {\"TICKER\": \"qisqa xulosa\"}.\n\n"
         + json.dumps(context_items, ensure_ascii=False)
     )
-    try:
-        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
-        resp = requests.post(
-            url,
-            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
-            },
-            timeout=25,
-        )
-        if not resp.ok:
-            print(f"Gemini AI ogohlantirish ({resp.status_code}): {resp.text[:160]}")
-            return
-        data = resp.json()
-        raw_text = (
-            data.get("candidates", [{}])[0]
-            .get("content", {})
-            .get("parts", [{}])[0]
-            .get("text", "")
-            .strip()
-        )
-        if raw_text:
-            parsed = json.loads(raw_text)
-            if isinstance(parsed, dict):
-                for r in top_results:
-                    val = parsed.get(r.ticker)
-                    if val:
-                        r.ai_summary = str(val).strip()[:220]
-    except Exception as e:
-        print(f"Gemini AI xatosi (e'tiborsiz qoldirildi): {e}")
+    models_to_try = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-latest")
+    for model_name in models_to_try:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+            resp = requests.post(
+                url,
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+                },
+                timeout=25,
+            )
+            if resp.status_code == 404:
+                print(f"Gemini model {model_name} 404, keyingisiga o'tilmoqda...")
+                continue
+            if not resp.ok:
+                print(f"Gemini AI ogohlantirish ({model_name}, {resp.status_code}): {resp.text[:160]}")
+                return
+            data = resp.json()
+            raw_text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+                .strip()
+            )
+            if raw_text.startswith("```"):
+                raw_text = raw_text.strip("`").removeprefix("json").strip()
+            if raw_text:
+                parsed = json.loads(raw_text)
+                if isinstance(parsed, dict):
+                    for r in top_results:
+                        val = parsed.get(r.ticker)
+                        if val:
+                            r.ai_summary = str(val).strip()[:220]
+                    print(f"Gemini AI ({model_name}) muvaffaqiyatli ishladi.")
+                    return
+        except Exception as e:
+            print(f"Gemini AI xatosi ({model_name}): {e}")
 
 
 def build_telegram_messages(
