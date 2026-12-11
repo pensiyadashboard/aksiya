@@ -81,3 +81,22 @@ def test_paper_ready_and_rejected_are_not_conflated():
     text = "\n".join(watchlist.build_watchlist_messages(candidates))
     assert "PAPER mezonlariga mos" in text
     assert "KUZATUV, xarid signali emas" in text
+
+
+def test_pipeline_sends_watchlist_without_new_paper_orders(monkeypatch, tmp_path):
+    """Zero signal =/= zero watchlist. PAPER journal still has no pending buy."""
+    import base64
+    import scanner
+    import state_store
+    from test_fail_closed_paths import _setup
+
+    jpath, sent = _setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(scanner, "select_diversified_top", lambda *a, **k: [])
+    signals = scanner.run_pipeline(10_000, 0.015, "all", "all", demo=False)
+    assert signals == []
+    assert any("KUZATUV AKSIYASI" in t for t, _ in sent)
+    assert any("PAPER savdo signali: 0" in t for t, _ in sent)
+    assert any("bugun shartlarga mos aksiya topilmadi" in t for t, _ in sent)
+    key = base64.b64decode(__import__("os").environ["STATE_KEY"])
+    journal = state_store.read(str(jpath), key, "journal")
+    assert not any(e.get("status") == "pending" for e in journal["entries"])
