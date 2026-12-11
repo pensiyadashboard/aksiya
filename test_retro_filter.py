@@ -13,5 +13,15 @@ def test_stats_and_classify():
 def test_demo_parity_with_production_function():
     import horizon_study as hs
     pm = hs.demo_map(n_days=1600, n=6, seed=2)
-    df, allR = rf.analyse(pm)  # parity bo'lmasa AssertionError
+    df, allR, tr = rf.analyse(pm)  # parity bo'lmasa AssertionError
     assert len(df) > 0
+
+
+def test_persistence_runs_and_reason_split():
+    import horizon_study as hs
+    pm = hs.demo_map(n_days=1600, n=12, seed=4)
+    df, allR, tr = rf.analyse(pm)
+    txt = rf.persistence(tr, n_boot=50)
+    assert "OOS barqarorlik" in txt and "baza" in txt
+    rs = rf.reason_split(tr)
+    assert sum(rs.values()) == len(tr)
