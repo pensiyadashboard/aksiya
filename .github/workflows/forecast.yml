@@ -2,6 +2,9 @@ name: Prognoz jurnali (10-15 kun, PAPER)
 
 # Savdo tavsiyasi emas. Faqat qo'lda ishga tushadi; LIVE yo'q; webhookka tegmaydi.
 on:
+  push:
+    branches: [feat/forecast-journal]
+    paths: ['research/FC_RUN']
   workflow_dispatch:
     inputs:
       init:
@@ -57,10 +60,11 @@ jobs:
           STATE_KEY: ${{ secrets.STATE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          INIT: ${{ github.event.inputs.init }}
+          INIT: ${{ github.event.inputs.init || 'false' }}
           TG: ${{ github.event.inputs.telegram }}
         run: |
           args=""
+          grep -q '^init' research/FC_RUN 2>/dev/null && INIT=true
           [ "$INIT" = "true" ] && args="$args --init"
           [ "$TG" != "true" ] && args="$args --no-telegram"
           python -u forecast.py $args
