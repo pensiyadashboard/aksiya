@@ -87,6 +87,7 @@ class FundamentalMetrics:
     roe_pct: Optional[float] = None
     days_to_earnings: Optional[int] = None
     earnings_risk_15d: bool = False
+    live_price: Optional[float] = None
 
 
 @dataclass
@@ -491,6 +492,7 @@ def fetch_fundamental(ticker: str) -> FundamentalMetrics:
             except Exception:
                 pass
 
+        live_p = info.get("currentPrice") or info.get("regularMarketPrice")
         return FundamentalMetrics(
             sector=sector,
             pe_ratio=float(pe) if pe is not None else None,
@@ -499,6 +501,7 @@ def fetch_fundamental(ticker: str) -> FundamentalMetrics:
             roe_pct=float(roe) * 100.0 if roe is not None else None,
             days_to_earnings=days_earn,
             earnings_risk_15d=(days_earn is not None and 0 <= days_earn <= 15),
+            live_price=float(live_p) if live_p is not None else None,
         )
     except Exception:
         return FundamentalMetrics()
@@ -568,7 +571,7 @@ def build_candidate(
     else:
         signal = "KUTISH"
 
-    close = float(last["Close"])
+    close = float(fund.live_price) if (fund.live_price is not None and fund.live_price > 0) else float(last["Close"])
     ema20 = float(last["EMA20"])
     atr = float(last["ATR14"])
     sl = round(close - 1.5 * atr, 2)
