@@ -1,0 +1,39 @@
+name: Tarixiy filtr o'lchovi win_rate vs PF (Telegram'siz)
+
+# Telegram/STATE/Gemini secret'lari BERILMAYDI. Faqat tadqiqot, savdo tavsiyasi emas.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/forecast-journal]
+    paths: ['research/FILTER_RUN']
+
+permissions:
+  contents: read
+  actions: read  # 2B muzlatilgan ma'lumot artifact'ini olish uchun
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - name: Muzlatilgan narxlar (2B run 48797457096, sha256 cf4f2387…)
+        uses: actions/download-artifact@v5
+        with:
+          name: stage2b-study
+          run-id: 48797457096
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: frozen/
+      - name: Sinov
+        run: python -u retro_filter.py --data frozen/prices.csv.gz --out filter_out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retro-filter
+          path: filter_out/
+          retention-days: 90
