@@ -154,6 +154,16 @@ def exit_cost(stop: float, shares: float, costs: Costs) -> float:
     return costs.commission(stop, shares) + stop * costs.slippage_pct * shares if shares > 0 else 0.0
 
 
+def order_reserve(entry: float, stop: float, market: bool, costs: Costs, gap_reserve: float = 0.02) -> Tuple[float, float]:
+    """Bir dona uchun ajratiladigan (pul, risk) zaxirasi — paper jurnal va backtest uchun bitta qoida.
+    Market buyurtmada ochilish gapi uchun qo'shimcha zaxira (gap_reserve). Minimal komissiya buyurtma
+    boshiga bo'lgani uchun bu yerda emas: bajarilishda size_position zaxiraga sig'diradi."""
+    worst = entry * (1 + costs.slippage_pct + (gap_reserve if market else 0.0))
+    cash = worst * (1 + costs.commission_pct)
+    risk = max(worst - stop, 0.01) + (worst + stop) * costs.commission_pct + stop * costs.slippage_pct
+    return cash, risk
+
+
 def size_position(entry: float, stop: float, risk_budget: float, cash_available: float,
                   cfg: EngineConfig, slip_on_entry: bool = True) -> Tuple[float, str]:
     """(dona, sabab). Dona: risk budjeti va naqd pulga sig'adigan eng katta son (xarajatlar bilan).
@@ -240,11 +250,11 @@ class OpenTrade:
 
 def step_exit(t: OpenTrade, o: float, h: float, low: float, c: float, first_day: bool, max_hold: int,
               last_bar: bool = False, target_on_entry_day: bool = False,
-              entry_at_open: bool = True) -> Optional[Tuple[float, str]]:
+              entry_at_open: bool = True, gap_target_first: bool = True) -> Optional[Tuple[float, str]]:
     """Bitta kunlik shamni qo'llaydi. Chiqish bo'lsa (narx, sabab), aks holda None.
 
-    Qat'iy tartib (konservativ): ochilishda gap stop -> sham ichida stop -> ochilishda gap maqsad ->
-    sham ichida maqsad -> breakeven (faqat keyingi shamdan amal qiladi) -> muddat (yopilishda).
+    Tartib: ochilishda gap stop -> ochilishda gap maqsad (ochilish kunning birinchi narxi) -> sham ichida
+    stop -> sham ichida maqsad (noaniq: stop avval, konservativ) -> breakeven (keyingi shamdan) -> muddat.
     Kirish kuni: ochilish = kirish, shuning uchun gap tekshirilmaydi; maqsad standart bo'yicha
     keyingi kundan (target_on_entry_day=True — eski historical_v5 xatti-harakati).
 
@@ -256,6 +266,11 @@ def step_exit(t: OpenTrade, o: float, h: float, low: float, c: float, first_day:
     """
     if not first_day and o <= t.active_stop:
         return o, "stop (gap)"
+    # Ochilish — kunning birinchi narxi: ochilishda maqsaddan yuqori bo'lsa, savdo shu yerda yopiladi,
+    # keyingi kun ichidagi past (stop) undan KEYIN bo'ladi. gap_target_first=False — eski tartib
+    # (historical_v5 signal balli o'zgarmasligi uchun va LEGACY backtest).
+    if gap_target_first and not first_day and o >= t.target:
+        return o, "maqsad (gap)"
     if low <= t.active_stop:
         return t.active_stop, ("stop" if t.active_stop < t.entry else "breakeven")
     if not first_day and o >= t.target:

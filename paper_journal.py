@@ -187,10 +187,7 @@ def validate_journal(data: Dict) -> None:
 # --------------------------------------------------------------------------- #
 def order_reserve(entry: float, stop: float, order: str) -> Tuple[float, float]:
     """Bir dona uchun ajratiladigan (pul, risk). Market buyurtmada gap zaxirasi ham bor."""
-    worst = entry * (1 + SLIPPAGE_PCT + (GAP_RESERVE_PCT if order == "market" else 0.0))
-    cash = worst * (1 + COMMISSION_PCT)
-    risk = max(worst - stop, 0.01) + (worst + stop) * COMMISSION_PCT + stop * SLIPPAGE_PCT
-    return cash, risk
+    return engine.order_reserve(entry, stop, order == "market", costs(), GAP_RESERVE_PCT)
 
 
 def order_type(entry: float, close: float) -> str:
@@ -255,6 +252,9 @@ def _key(e: Dict) -> Tuple[str, str]:
     return e["signal_date"], e["ticker"]
 
 
+EXIT_RULES_VERSION = 2
+
+
 def record_scan(
     journal: Dict,
     signal_date: str,
@@ -302,6 +302,9 @@ def record_scan(
             "earnings_as_known": r.earnings_15d,
             "earnings_known": bool(r.earnings_known),
             "signal": r.signal,
+            # Chiqish qoidalari versiyasi: 2 = ochilishdagi maqsad gapi kun ichidagi stopdan oldin (2B).
+            # Eski yozuvlar (kalitsiz) eski tartibda qoladi — mavjud jurnal natijalari o'zgarmaydi.
+            "exit_rules": EXIT_RULES_VERSION,
             "reason": reason,
         }
 
@@ -427,7 +430,8 @@ def update_outcomes(journal: Dict, price_map: Dict[str, pd.DataFrame]) -> int:
             # Umumiy chiqish qoidalari (backtest bilan bir xil): engine.step_exit.
             t = engine.OpenTrade(e["fill"], e["stop"], e["target"], e["breakeven"], e["active_stop"], e.get("held", 0))
             ex = engine.step_exit(t, o, h, l, c, first_day=first_day, max_hold=MAX_HOLD_DAYS,
-                                  entry_at_open=at_open if first_day else True)
+                                  entry_at_open=at_open if first_day else True,
+                                  gap_target_first=e.get("exit_rules", 1) >= 2)
             e["active_stop"], e["held"] = t.active_stop, t.held
             if ex is not None:
                 reason = "stop (kirish kuni)" if first_day and ex[1] in ("stop", "breakeven") else ex[1]
