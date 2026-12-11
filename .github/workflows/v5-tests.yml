@@ -1,0 +1,20 @@
+name: V5 isolated tests
+on:
+  push:
+    branches: [v5-analysis-upgrade]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q scanner.py analysis_v5.py bot.py backtest.py
+      - run: python -m unittest discover -v
