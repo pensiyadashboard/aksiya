@@ -100,6 +100,12 @@ def validate_position(t: str, pos: Dict) -> None:
         state_store.finite(pos["breakeven"], f"{t}.breakeven")
     if pos.get("opened_at") is not None and not isinstance(pos["opened_at"], str):
         raise StateError(f"{t}.opened_at matn emas")
+    for k in ("opened_ts", "last_bar_ts"):
+        if k in pos:
+            _int(pos[k], f"{t}.{k}", 0)
+    alerts = pos.get("alerts", [])
+    if not isinstance(alerts, list) or any(a not in ("stop", "target", "breakeven") for a in alerts):
+        raise StateError(f"{t}.alerts noto'g'ri")
 
 
 def validate_bot_state(data: Dict) -> None:
