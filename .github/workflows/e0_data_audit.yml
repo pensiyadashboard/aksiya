@@ -1,0 +1,31 @@
+name: E0 ma'lumot auditi (Telegram'siz)
+
+# Telegram secret'lari BERILMAYDI: hech qanday xabar yuborilmaydi, bot holati/jurnalga tegilmaydi.
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/e0-data-audit]
+    paths: ['e0_data_audit.py', 'research/E0_RUN']
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - name: E0 audit
+        run: python e0_data_audit.py --out e0_out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e0-data-audit
+          path: e0_out/
+          retention-days: 90
