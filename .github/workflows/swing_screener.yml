@@ -79,7 +79,7 @@ jobs:
           SECTOR_FILTER: ${{ github.event.inputs.sector_filter || 'all' }}
           TOP_N: ${{ github.event.inputs.top_n || '10' }}
           MAX_PORTFOLIO_RISK_PCT: ${{ github.event.inputs.max_portfolio_risk || '6' }}
-          HALAL_REQUIRED: ${{ vars.HALAL_REQUIRED || 'true' }}
+          HALAL_REQUIRED: 'false'
           HALAL_VERIFIED_JSON: ${{ secrets.HALAL_VERIFIED_JSON }}
           SCORING: ${{ github.event.inputs.scoring || vars.SCORING || 'v5' }}
         run: python -u scanner.py
