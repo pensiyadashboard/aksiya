@@ -1,7 +1,9 @@
 """Evidence-quality classification: not a trading recommendation.
 
-EVIDENCE_READY means required data is present, not that a strategy is
-profitable or that any trade should be entered. This module has no side effects.
+DATA_COMPLETE means the *available data inputs* are sufficiently populated,
+not that a strategy is profitable or a trade is justified. In-sample backtest
+performance is ALWAYS diagnostic, never a data-quality admission requirement.
+This module has no trading side effects.
 """
 from __future__ import annotations
 
@@ -24,10 +26,12 @@ class EvidenceAssessment:
     @property
     def qualified(self) -> bool:
         """Data completeness only; never implies BUY or expected return."""
-        return self.tier == "EVIDENCE_READY"
+        return self.tier == "DATA_COMPLETE"
 
 
 def finite(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
     try:
         n = float(value)
         return n if math.isfinite(n) else None
@@ -60,7 +64,8 @@ def assess_evidence(candidate: Any, *, asof: Optional[date] = None,
     An empty news feed is not evidence of absence of negative news.
     Historical in-sample profit factor does not establish predictive edge.
     """
-    asof = asof or date.today()
+    from datetime import timezone
+    asof = asof or datetime.now(timezone.utc).date()
     reasons: list[str] = []
     close = finite(getattr(candidate, "close", None))
     price_date = parse_date(getattr(candidate, "price_date", None))
@@ -77,18 +82,25 @@ def assess_evidence(candidate: Any, *, asof: Optional[date] = None,
         reasons.append("Fundamental maʼlumot qamrovi yetarli emas yoki nomaʼlum")
 
     news_status = getattr(candidate, "news_status", None)
-    news = news_status == "ok"
-    if not news:
-        reasons.append("Yangilik olinmagan yoki sanali sarlavha yoʻq (empty — xavfsizlik isboti emas)")
+    # 'empty' = successful feed with no recent dated headlines: data available,
+    # but NOT positive news or an independent safety signal.
+    news = news_status in ("ok", "empty")
+    if news_status == "empty":
+        reasons.append("7 kunda sanali yangilik yoʻq; bu ijobiy dalil emas")
+    elif not news:
+        reasons.append("Yangilik manbasi ishlamadi yoki holati nomaʼlum")
 
     trades = finite(getattr(candidate, "bt_trades", None))
+    wins = finite(getattr(candidate, "bt_win_rate", None))
     pf = finite(getattr(candidate, "bt_profit_factor", None))
-    history = bool(trades is not None and trades >= min_history_trades
-                   and pf is not None and pf >= 0)
+    # Diagnostic only. Match apply_v5 minimums, and reject sentinel PF=9.99
+    # (produced by no-loss samples). Do NOT allow in-sample PF to justify a trade.
+    history = bool(trades is not None and trades >= max(15, min_history_trades)
+                   and wins is not None and wins >= 40
+                   and pf is not None and 1.2 <= pf < 9.99)
     if not history:
-        reasons.append("Tarixiy sinov hajmi yoki hisobi yetarli emas")
-    elif pf < 1:
-        reasons.append("Tarixiy profit factor 1 dan past; ustunlik koʻrinmaydi")
+        reasons.append("Tarixiy diagnostika zaif, 9.99 sentinel yoki hisob ko'rsatkichlari yetarli emas")
+    reasons.append("Tarixiy natija faqat in-sample diagnostika; foyda ustunligi isbotlanmagan")
 
     market = bool(market_data_ok)
     if not market:
@@ -96,11 +108,12 @@ def assess_evidence(candidate: Any, *, asof: Optional[date] = None,
     if not universe_complete:
         reasons.append("Indeks tarkibi roʻyxati toʻliq emas")
 
-    supported_history = bool(history and pf is not None and pf >= 1)
-    complete = current and fund and news and supported_history and market and universe_complete
+    # Never use the in-sample history as a gate for data completeness.
+    # It is exposed separately in has_historical_support for diagnosis only.
+    complete = current and fund and news and market and universe_complete
     if complete:
-        tier = "EVIDENCE_READY"
-    elif not current or not fund or not market or not universe_complete:
+        tier = "DATA_COMPLETE"
+    elif not current or not fund or not market or not universe_complete or news_status == "error":
         tier = "INSUFFICIENT"
     else:
         tier = "RESEARCH_ONLY"
