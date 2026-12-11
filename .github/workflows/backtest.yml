@@ -42,6 +42,13 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Umumiy dvigatel (repo Settings → Variables; bo'sh bo'lsa egasi tasdiqlagan standart)
+          MIN_COMMISSION_USD: ${{ vars.MIN_COMMISSION_USD }}
+          COMMISSION_PCT: ${{ vars.COMMISSION_PCT }}
+          FRACTIONAL_SHARES: ${{ vars.FRACTIONAL_SHARES }}
+          MIN_DOLLAR_VOLUME: ${{ vars.MIN_DOLLAR_VOLUME }}
+          MAX_COST_RISK_PCT: ${{ vars.MAX_COST_RISK_PCT }}
+          SLIPPAGE_PCT: ${{ vars.SLIPPAGE_PCT }}
           BT_YEARS: ${{ github.event.inputs.years || '5' }}
           UNIVERSE: ${{ github.event.inputs.universe || 'all' }}
           BT_MIN_SCORE: ${{ github.event.inputs.min_score || '60' }}

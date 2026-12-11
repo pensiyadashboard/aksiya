@@ -62,22 +62,26 @@ def fundamental_v5(f):
     return round(sum(p for w,p in factors if p is not None)),sum(w for w,p in factors if p is not None)
 
 def historical_v5(ind,scores,max_hold=15,fee=.001):
-    """Technical-only: next open, gaps, costs, conservative stop-first."""
+    """Technical-only: next open, gaps, costs, conservative stop-first.
+
+    Chiqish qoidalari engine.step_exit dan (backtest va paper jurnal bilan bitta). Signal balliga
+    ta'sir qilmasligi uchun eski xatti-harakat saqlangan: kirish kunida maqsad ham tekshiriladi
+    (target_on_entry_day=True). Buni o'zgartirish 3-bosqich qarori (v5 history_score o'zgaradi).
+    """
+    import engine
     out=[]; i=260
     while i+max_hold<len(ind):
         if scores.iloc[i]<65 or not math.isfinite(float(ind.ATR14.iloc[i])) or ind.ATR14.iloc[i]<=0:
             i+=1; continue
         atr=float(ind.ATR14.iloc[i]); entry=float(ind.Open.iloc[i+1]); risk=1.5*atr
         if entry<=risk: i+=1; continue
-        stop=entry-risk; target=entry+2*risk; exit_p=entry
+        t=engine.OpenTrade(entry=entry, stop=entry-risk, target=entry+2*risk, be_trigger=entry+risk)
+        exit_p=entry
         for j in range(i+1,i+max_hold+1):
             bar=ind.iloc[j]; o,h,l,c=map(float,(bar.Open,bar.High,bar.Low,bar.Close))
-            if o<=stop: exit_p=o; break
-            if o>=target: exit_p=o; break
-            if l<=stop: exit_p=stop; break
-            if h>=target: exit_p=target; break
-            if h>=entry+risk: stop=entry
-            exit_p=c
+            ex=engine.step_exit(t,o,h,l,c,first_day=(j==i+1),max_hold=max_hold,target_on_entry_day=True)
+            if ex is not None:
+                exit_p=ex[0]; break
         out.append((exit_p-entry-fee*(exit_p+entry))/risk)
         i=j+1
     if not out: return 0.,0.,0

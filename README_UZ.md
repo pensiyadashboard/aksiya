@@ -135,6 +135,9 @@ Shuning uchun aksiya Telegram'dan hech narsa o'qimaydi va webhookka tegmaydi: `g
   Shifrlangan holatda kuzatilayotgan pozitsiya bo'lsa, yopilgan 5 daqiqalik shamlar bo'yicha 🛡 / 🎯 / 🛑
   darajalarga yetganda bir martalik xabar yuboradi. Bu broker ijrosi emas va kechikishi mumkin.
 - Holat yo'q va `init_state` so'ralmagan bo'lsa, bot hech narsa yaratmaydi va yashil tugaydi.
+- **Amalda:** kiruvchi tugmalar yo'qligi sababli bot holatiga yangi pozitsiya qo'shilmaydi, shuning uchun narx
+  ogohlantirishlari o'z-o'zidan ishlamaydi. Kutiladigan xabarlar faqat skaner hisobotlari. Paper savdolar
+  alohida, shifrlangan paper jurnalda kuzatiladi (CSV hisobot bilan keladi).
 - Portfel holati GitHub Actions keshida **shifrlangan** holda saqlanadi (AES-256-GCM, `bot_state/state.enc`).
   Public repoda kesh begonalarga ko'rinishi mumkin, shuning uchun ochiq matn keshga tushmaydi. Eski ochiq
   `state.json` birinchi ishga tushishda shifrlanadi, eski ochiq keshlar o'chiriladi. Oxirgi 5 nusxa zaxira sifatida qoladi.
@@ -144,6 +147,28 @@ Shuning uchun aksiya Telegram'dan hech narsa o'qimaydi va webhookka tegmaydi: `g
   Settings → Secrets and variables → Actions → New repository secret → `STATE_KEY` ga qo'ying.
   Kalit yo'qolsa, shifrlangan portfel va jurnalni ochib bo'lmaydi. Kalit yo'q yoki holat buzilgan bo'lsa, bot
   hech narsani qayta ishlamaydi va holatga tegmaydi (fail-closed).
+
+## Xarajat, likvidlik va hajm sozlamalari
+
+Skaner, paper jurnal va backtest bitta dvigateldan (`engine.py`) foydalanadi. Qiymatlarni
+Settings → Secrets and variables → Actions → **Variables** bo'limida o'zgartirish mumkin
+(bo'sh bo'lsa standart ishlatiladi). Joriy qiymatlar har hisobotda "⚙️" qatorida ko'rinadi.
+
+| Variable | Ma'nosi | Standart |
+|---|---|---|
+| `MIN_COMMISSION_USD` | buyurtma boshiga minimal komissiya, $ | 0 |
+| `COMMISSION_PCT` | komissiya, % (har tomonga) | 0.1 |
+| `FRACTIONAL_SHARES` | kasr aksiya (broker qo'llasa) | false |
+| `MIN_DOLLAR_VOLUME` | 20 kunlik o'rtacha kunlik savdo hajmi, $ | 20000000 |
+| `MAX_COST_RISK_PCT` | xarajat riskning necha foizidan oshsa savdo o'tkazib yuboriladi (0 = o'chiq) | 10 |
+| `SLIPPAGE_PCT` | slippage, % (har tomonga; skaner, paper va backtest uchun bitta) | 0.05 |
+
+Bajarilish qoidalari (hammasida bir xil): sotib olish limiti hech qachon limit narxidan qimmat bajarilmaydi,
+maqsad (sotish limiti) maqsaddan arzon bajarilmaydi; stop, breakeven va muddat chiqishlari market deb
+olinadi (to'liq slippage). Komissiya narxdan alohida hisoblanadi. Stop, breakeven va maqsad signal kunidagi
+darajalarda qoladi (Telegram'da ko'rsatilgani); ochilish stopdan past bo'lsa savdo bekor qilinadi.
+
+Kapital va risk foizi workflow'ni qo'lda ishga tushirishda kiritiladi.
 
 ## Paper rejim va jurnal
 

@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 import requests
 
+import engine
 import paper_journal as pj
 import state_store
 import tg_send
@@ -101,6 +102,19 @@ BEAR_MARKET_MAX_PICKS = 3
 
 # Ball tizimi: "v1" (eski, 60% texnik + 40% fundamental) yoki "v2" (silliq texnik ball,
 # fundamental — filtr + hisobot/prognoz katalizatori). Backtest ikkalasini solishtiradi.
+_ENGINE_CFG: Optional["engine.EngineConfig"] = None
+
+
+def engine_cfg() -> "engine.EngineConfig":
+    """Skaner, paper jurnal va backtest uchun bitta qoida: likvidlik, xarajat, kasr aksiya.
+    Xarajatlar paper jurnal bilan bir xil (pj.costs())."""
+    global _ENGINE_CFG
+    if _ENGINE_CFG is None:
+        from dataclasses import replace as _replace
+        _ENGINE_CFG = _replace(engine.EngineConfig.from_env(), costs=pj.costs(), fractional=pj.FRACTIONAL)
+    return _ENGINE_CFG
+
+
 SCORING_MODE = os.getenv("SCORING", "v5").strip().lower()
 V2_MIN_SCORE = float(os.getenv("V2_MIN_SCORE", "60"))
 # Bu sohalarda qarz tabiiy ravishda yuqori, shuning uchun qarz filtri qo'llanmaydi.
@@ -920,7 +934,7 @@ def build_candidate(
     tp = round(entry + 3.0 * atr, 2)
     risk_ps = max(entry - sl, 0.01)
     effective_risk = risk_pct * size_mult
-    shares = min(int((capital * effective_risk) // risk_ps), int(capital // entry))
+    shares, size_why = engine.size_position(entry, entry - risk_ps, capital * effective_risk, capital, engine_cfg())
     stop_pct = round(((entry - sl) / entry) * 100.0, 1)
     target_pct = round(((tp - entry) / entry) * 100.0, 1)
 
@@ -967,6 +981,7 @@ def build_candidate(
         earnings_known=fund.days_to_earnings is not None,
         fund_ok=fund.data_ok,
         catalyst_note=catalyst_note,
+        size_note=size_why,
     )
     if SCORING_MODE == "v5":
         apply_v5(result, fund, df, size_mult)
@@ -1460,7 +1475,10 @@ def allocate_portfolio(
         if r.ticker in held:
             allowed = 0
         else:
-            allowed = min(r.shares, int(max(cash_left, 0.0) // cash_ps), int(max(risk_left, 0.0) // res_risk_ps))
+            if pj.FRACTIONAL:
+                allowed = engine.floor_shares(min(r.shares, max(cash_left, 0.0) / cash_ps, max(risk_left, 0.0) / res_risk_ps), True)
+            else:
+                allowed = min(r.shares, int(max(cash_left, 0.0) // cash_ps), int(max(risk_left, 0.0) // res_risk_ps))
         allowed = max(allowed, 0)
         if r.ticker in held:
             r.size_note = "allaqachon portfelda yoki kutilmoqda — yangi buyurtma yo'q"
@@ -1695,7 +1713,8 @@ def run_pipeline(
             close = float(last["Close"])
             vol_ma = float(last["VolMA20"]) if pd.notna(last["VolMA20"]) else 0.0
             atr = float(last["ATR14"]) if pd.notna(last["ATR14"]) else 0.0
-            if close < 10.0 or vol_ma < 1_000_000 or atr <= 0:
+            dollar_ma = float((ind["Close"].astype(float) * ind["Volume"].astype(float)).rolling(20, min_periods=20).mean().iloc[-1])
+            if not engine.is_liquid(close, vol_ma, dollar_ma, engine_cfg()) or atr <= 0:
                 continue
             rs_vs_spy, dist_52w = compute_relative_strength(df, spy_ret20, spy_ret60)
             if dist_52w < -25.0:
@@ -1801,7 +1820,9 @@ def run_pipeline(
             market_line = market_line + "\n" + "\n".join(extra_lines)
 
     mode_icon = "📝" if ctx.paper else "💵"
-    market_line = f"{mode_icon} <b>{html.escape(ctx.mode_note)}</b>\n" + market_line
+    market_line = (f"{mode_icon} <b>{html.escape(ctx.mode_note)}</b>\n"
+                   f"<i>⚙️ {html.escape(engine_cfg().describe())}</i>\n" + market_line)
+    print(f"Dvigatel: {engine_cfg().describe()}")
     if single and ctx.warnings:
         market_line += "\n" + "\n".join(ctx.warnings)
     # Yagona fail-closed darvozasi: har qanday yo'lda (umumiy skan, CHECK_TICKER) holat xatosi
