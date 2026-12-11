@@ -1890,7 +1890,7 @@ def run_pipeline(
         watch_msgs = watchlist.build_watchlist_messages(
             evaluated, top_n=top_n, scoring_mode=SCORING_MODE,
             scanned=stock_count, shortlisted=len(evaluated),
-            trade_count=len(top_results),
+            trade_count=sum(1 for r in top_results if r.signal == "KUCHLI KIRISH" and r.shares > 0),
             degraded=bool(UNIVERSE_STATUS.get("degraded")),
             scan_failed=bool(scan_errors or ctx.fatal),
         )
