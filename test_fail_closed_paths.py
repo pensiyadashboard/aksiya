@@ -135,6 +135,30 @@ def test_check_ticker_main_exit_code(monkeypatch, tmp_path):
     assert ex.value.code == 1
 
 
-def test_unknown_ticker_with_state_error_still_fails_run(monkeypatch, tmp_path):
-    _setup(monkeypatch, tmp_path, key_mode="missing")
-    assert _single("ZZZZ") == [] and scanner.STATE_FAILURE
+@pytest.mark.parametrize("key_mode,journal_mode,needle", CASES)
+def test_unknown_ticker_with_state_error_reports_xato(monkeypatch, tmp_path, key_mode, journal_mode, needle):
+    """Ticker topilmasa VA holat buzilgan bo'lsa: Telegram'da aniq XATO, signal yo'q, run qizil."""
+    jpath, sent = _setup(monkeypatch, tmp_path, key_mode, journal_mode)
+    before = jpath.read_bytes() if jpath.exists() else None
+    assert _single("ZZZZ") == []
+    assert scanner.STATE_FAILURE and needle in scanner.STATE_FAILURE
+    assert len(sent) == 1
+    text, markup = sent[0]
+    assert text.startswith("⛔ <b>XATO:") and "ZZZZ" in text and "Yangi signal berilmaydi" in text
+    assert markup is None
+    assert (jpath.read_bytes() if jpath.exists() else None) == before
+
+
+def test_unknown_ticker_with_state_error_exit_code(monkeypatch, tmp_path):
+    _, sent = _setup(monkeypatch, tmp_path, journal_mode="corrupt")
+    monkeypatch.setenv("CHECK_TICKER", "ZZZZ")
+    monkeypatch.setattr("sys.argv", ["scanner.py"])
+    with pytest.raises(SystemExit) as ex:
+        scanner.main()
+    assert ex.value.code == 1 and "XATO" in sent[0][0]
+
+
+def test_unknown_ticker_without_state_error_has_no_xato(monkeypatch, tmp_path):
+    _, sent = _setup(monkeypatch, tmp_path)
+    assert _single("ZZZZ") == [] and scanner.STATE_FAILURE is None
+    assert "XATO" not in sent[0][0] and "ZZZZ" in sent[0][0]

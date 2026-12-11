@@ -1384,8 +1384,9 @@ def allocate_portfolio(
         r.risk_usd = round(allowed * risk_ps, 2)
         cash_left -= allowed * cash_ps
         risk_left -= allowed * res_risk_ps
-        total_value += r.position_value
-        total_risk += r.risk_usd
+        # Jami: ajratilgan zaxira bilan (gap/slippage/komissiya); reserve bo'lmasa avvalgidek.
+        total_value += allowed * cash_ps
+        total_risk += allowed * res_risk_ps
     return round(total_value, 2), round(total_risk, 2)
 
 
@@ -1529,6 +1530,9 @@ def run_pipeline(
         df = price_map.get(single)
         if df is None or len(df) < 50:
             msg = f"❌ <b>{html.escape(single)}</b> bo'yicha yetarli birja ma'lumoti topilmadi. Tiker kodini tekshiring."
+            if ctx.fatal and not demo:
+                # Holat xatosi ticker xatosidan muhimroq: birinchi qatorda aniq aytiladi.
+                msg = (f"⛔ <b>XATO: {html.escape(ctx.fatal)}.</b> Yangi signal berilmaydi.\n" + msg)
             print(msg)
             if token and chat_ids and not demo:
                 LAST_DELIVERY = send_status_message(token, chat_ids, msg)
@@ -1634,7 +1638,7 @@ def run_pipeline(
         extra_lines += ctx.warnings
         if top_results:
             extra_lines.append(
-                f"💼 Hammasini olsangiz: ~${total_value:,.0f} pozitsiya, jami risk ${total_risk:,.0f} "
+                f"💼 Jami band (xarajat zaxirasi bilan): ~${total_value:,.0f} pozitsiya, risk ${total_risk:,.0f} "
                 f"(limit {MAX_PORTFOLIO_RISK_PCT * size_mult * 100:.1f}%)"
             )
         if bear_market:
