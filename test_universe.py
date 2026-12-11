@@ -30,8 +30,11 @@ def test_parser_multiindex_and_best_table():
     t = _tbl(101)
     t.columns = pd.MultiIndex.from_tuples([("Components", c) for c in t.columns])
     small = _tbl(10)
-    got = scanner.parse_wiki_tables([small, t], 50)
+    changes = _tbl(300, start=500)  # o'zgarishlar tarixi jadvali (kattaroq) tanlanmasin
+    got = scanner.parse_wiki_tables([small, t, changes], 50, 110)
     assert len(got) == 101
+    got = scanner.parse_wiki_tables([small, changes, t], 50, 110)
+    assert len(got) == 101  # tartibdan qat'i nazar oraliqdagisi
 
 
 def test_parser_dedup_and_invalid_symbols():
@@ -50,7 +53,7 @@ def test_parser_no_symbol_column_returns_empty():
 
 def _fake_sources(monkeypatch, sizes):
     """sizes: {url_substring: n} (0 = bo'sh jadval, None = tarmoq xatosi)."""
-    def fake(url, min_rows):
+    def fake(url, min_rows, max_rows=None):
         for key, n in sizes.items():
             if key in url:
                 if n is None:

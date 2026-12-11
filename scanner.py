@@ -199,11 +199,13 @@ def _clean_col(c) -> str:
     return re.sub(r"\[[^\]]*\]", "", str(c)).strip().lower()
 
 
-def parse_wiki_tables(tables: List[pd.DataFrame], min_rows: int) -> Dict[str, str]:
+def parse_wiki_tables(tables: List[pd.DataFrame], min_rows: int, max_rows: Optional[int] = None) -> Dict[str, str]:
     """Wikipedia jadvallaridan {ticker: sektor}. Sarlavha o'zgarishlariga chidamli:
     'Symbol'/'Ticker' (katta-kichik harf, izohlar, MultiIndex), sektor: GICS Sector > ICB Industry > Sector.
-    Bir nechta mos jadval bo'lsa — eng ko'p to'g'ri tikerli jadval olinadi. Takror tikerlar bitta."""
-    best: Dict[str, str] = {}
+    Bir nechta mos jadval bo'lsa: kutilgan oraliqdagi [min_rows, max_rows] birinchi jadval (tarkib jadvali
+    odatda birinchi; keyingilari o'zgarishlar tarixi), bo'lmasa min_rows dan katta birinchi jadval.
+    Takror tikerlar bitta."""
+    fallback: Dict[str, str] = {}
     for tbl in tables:
         cols = {_clean_col(c): c for c in tbl.columns}
         sym_col = next((cols[k] for k in ("symbol", "ticker", "ticker symbol") if k in cols), None)
@@ -218,16 +220,18 @@ def parse_wiki_tables(tables: List[pd.DataFrame], min_rows: int) -> Dict[str, st
             sec = str(row[sec_col]).strip() if sec_col is not None and pd.notna(row[sec_col]) else ""
             if sym not in out or (sec and not out[sym]):
                 out[sym] = sec
-        if len(out) >= min_rows and len(out) > len(best):
-            best = out
-    return best
+        if len(out) >= min_rows and (max_rows is None or len(out) <= max_rows):
+            return out
+        if len(out) >= min_rows and not fallback:
+            fallback = out
+    return fallback
 
 
-def _extract_wiki_tickers(url: str, min_rows: int) -> Dict[str, str]:
+def _extract_wiki_tickers(url: str, min_rows: int, max_rows: Optional[int] = None) -> Dict[str, str]:
     """Wikipedia sahifasidan {ticker: sektor} lug'atini qaytaradi."""
     resp = requests.get(url, headers=HTTP_HEADERS, timeout=15)
     resp.raise_for_status()
-    return parse_wiki_tables(pd.read_html(io.StringIO(resp.text)), min_rows)
+    return parse_wiki_tables(pd.read_html(io.StringIO(resp.text)), min_rows, max_rows)
 
 
 # Har bir manba: (nom, URL'lar ketma-ketligi — birinchisi ishlamasa keyingisi, kutilgan son oralig'i).
@@ -248,7 +252,7 @@ def fetch_source(name: str) -> Tuple[Dict[str, str], str, bool]:
     last_err = ""
     for url in urls:
         try:
-            got = _extract_wiki_tickers(url, max(lo // 2, 1))
+            got = _extract_wiki_tickers(url, max(lo // 2, 1), hi)
         except Exception as e:  # noqa: BLE001
             last_err = type(e).__name__
             print(f"{name} ro'yxati ogohlantirish ({url}): {type(e).__name__}: {str(e)[:160]}")
