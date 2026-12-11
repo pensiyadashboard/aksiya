@@ -97,8 +97,7 @@ def _candidate_block(c: Any, idx: int, asof: date) -> str:
                               market_data_ok=True, universe_complete=True)
     # No PAPER label here: even KUCHLI KIRISH does NOT prove a journal entry.
     price_date = _escape_short(getattr(c, "price_date", ""), 10)
-    note = _escape_short(getattr(c, "decision_reason", "") or
-                         "Savdo uchun ishonchlilik tasdiqlanmagan", 240)
+    note = "Savdo uchun ishonchlilik tasdiqlanmagan; batafsil risklar quyida."
     news_status = getattr(c, "news_status", "")
     if news_status == "empty":
         news = "7 kunda sanali xabar yoʻq (ijobiy dalil emas)"
@@ -133,7 +132,7 @@ def _candidate_block(c: Any, idx: int, asof: date) -> str:
 
 def build_watchlist_messages(
     candidates: list, *, top_n: int = 10, scoring_mode: str = "v5",
-    scanned: int = 0, shortlisted: int = 0,
+    scanned: int = 0, shortlisted: int = 0, expected: int = 0,
     asof: Optional[date] = None,
     market_data_ok: bool = False, universe_complete: bool = False,
     scan_failed: bool = False, degraded: bool = False,
@@ -141,11 +140,17 @@ def build_watchlist_messages(
     """No ranked results on failed scans. All HTML segments stay under limit."""
     day = asof or datetime.now(timezone.utc).date()
     if scan_failed or degraded or not market_data_ok or not universe_complete:
-        return [
-            "<b>⛔ KUZATUV REYTINGI BLOKLANDI</b>\n"
-            "Skan yoki maʼlumot manbasi toʻliq tekshirilmadi. "
-            "Yangi reyting berilmadi. Asosiy hisobotdagi diagnostikani tekshiring."
-        ]
+        reasons = []
+        if scan_failed:
+            reasons.append("Skan xatosi")
+        if degraded or not universe_complete:
+            reasons.append("Indeks manbasi yoki 90% narx qamrovi talabi bajarilmadi")
+        if not market_data_ok:
+            reasons.append("Bozor maʼlumoti yetarli emas")
+        return ["<b>⛔ KUZATUV REYTINGI BLOKLANDI</b>\n"
+                + "; ".join(reasons)
+                + f"\nNarx qamrovi: {scanned}/{expected or 'nomaʼlum'}"
+                + "\nYangi reyting berilmadi."]
     if scoring_mode != "v5":
         return ["<b>⚠️ Kuzatuv reytingi mavjud emas</b>\n"
                 "Bu maʼlumot sifati filtri faqat V5 rejimi uchun tekshirilgan."]
@@ -159,7 +164,7 @@ def build_watchlist_messages(
         f"<i>Hisobot sanasi {day.isoformat()} | Narx sanasi har bir tikerda alohida</i>\n"
         f"<i>Tekshirildi {scanned} · Chuqur baholandi {shortlisted} · "
         f"Roʻyxatga kirmagan {max(0, excluded)}</i>\n"
-        "<i>Ball — faqat saralash ko'rsatkichi. Tarixiy strategiya "
+        "<i>Ball — faqat saralash ko'rsatkichi; tarixiy PF ham V5 balliga taʼsir qiladi. Tarixiy strategiya "
         "SPYdan yomon natija bergan; prognoz kuchi isbotlanmagan. "
         "TOP 10 kvota emas, hech biri mos kelmasligi mumkin.</i>"
     )
@@ -175,4 +180,12 @@ def build_watchlist_messages(
         else:
             current += "\n\n" + block
     messages.append(current)
+    # Preserve full original diagnostic text in separate bounded, escaped chunks.
+    for c in ranked:
+        raw = str(getattr(c, "decision_reason", "") or "")
+        if not raw:
+            continue
+        raw = raw.replace("Majburiy filtrlar o‘tdi", "Texnik filtr natijasi (xarid tasdigʻi emas)").replace("Majburiy filtrlar o'tdi", "Texnik filtr natijasi (xarid tasdigʻi emas)")
+        for start in range(0, len(raw), 400):
+            messages.append(f"<b>{html.escape(str(c.ticker))}: batafsil diagnostika (xarid tasdigʻi emas)</b>\n" + html.escape(raw[start:start+400]))
     return messages
