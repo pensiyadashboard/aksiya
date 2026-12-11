@@ -168,3 +168,29 @@ def test_full_risk_tail_and_pf_disclosure():
     out = "\n".join(messages([stock("AAA", decision_reason="Majburiy filtrlar o'tdi; " + "risk " * 200 + "FINAL_RISK")]))
     assert "FINAL_RISK" in out and "tarixiy PF" in out
     assert "Majburiy filtrlar o'tdi" not in out
+
+
+def test_diagnostics_are_batched_not_one_message_per_ticker():
+    # Claude review: 10 nomzod 17 ta alohida xabar berardi (Telegram 429 xavfi).
+    long_reason = "earnings sanasi nomaʼlum yoki yaqin; tarixiy dalil zaif; " + "x" * 500
+    cands = [stock(f"T{i}", score=90 - i, decision_reason=long_reason if i % 2 else
+                   "Majburiy filtrlar o'tdi; keyingi sessiyada narxni qayta tekshiring") for i in range(12)]
+    out = messages(cands)
+    assert len(out) <= 5
+    assert all(len(m) <= 4096 for m in out)
+    joined = "\n".join(out)
+    for i in range(10):
+        assert f"T{i}:" in joined
+    assert "T10:" not in joined and "T11:" not in joined  # TOP 10 dan tashqaridagilar diagnostikada ham yo'q
+
+
+def test_huge_single_diagnostic_is_split_safely():
+    out = messages([stock("AAA", decision_reason="<risk&> " * 2000 + "FINAL_RISK")])
+    assert all(len(m) <= 4096 for m in out)
+    joined = "".join(out)
+    assert "FINAL_RISK" in joined and "<risk" not in joined.replace("<b>", "").replace("</b>", "").replace("<i>", "").replace("</i>", "").replace("<a ", "").replace("</a>", "")
+
+
+def test_worst_case_escaping_stays_under_telegram_limit():
+    out = messages([stock("AAA", decision_reason="&" * 5000)])
+    assert all(len(m) <= 4096 for m in out)

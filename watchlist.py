@@ -16,6 +16,7 @@ from evidence_quality import assess_evidence
 
 _SYMBOL = re.compile(r"^[A-Z][A-Z0-9\-]{0,6}$")
 _MAX_MESSAGE = 3500
+_DIAG_PIECE = 600  # xom belgilar; eng yomon holatda escape 5x (&amp;) => 3000 < _MAX_MESSAGE
 
 
 def _finite(value: Any) -> Optional[float]:
@@ -180,12 +181,26 @@ def build_watchlist_messages(
         else:
             current += "\n\n" + block
     messages.append(current)
-    # Preserve full original diagnostic text in separate bounded, escaped chunks.
+    # To'liq diagnostika matni saqlanadi, lekin har tiker uchun alohida xabar EMAS:
+    # hammasi bitta matnga yig'ilib, Telegram chegarasidan kichik bo'laklarga bo'linadi
+    # (10 nomzod ~1-2 xabar; ko'p mayda xabar 429 rate-limit va noqulaylik keltiradi).
+    title = "<b>🧾 Batafsil diagnostika (xarid tasdigʻi emas)</b>"
+    chunk = title
     for c in ranked:
         raw = str(getattr(c, "decision_reason", "") or "")
         if not raw:
             continue
         raw = raw.replace("Majburiy filtrlar o‘tdi", "Texnik filtr natijasi (xarid tasdigʻi emas)").replace("Majburiy filtrlar o'tdi", "Texnik filtr natijasi (xarid tasdigʻi emas)")
-        for start in range(0, len(raw), 400):
-            messages.append(f"<b>{html.escape(str(c.ticker))}: batafsil diagnostika (xarid tasdigʻi emas)</b>\n" + html.escape(raw[start:start+400]))
+        label = f"\n\n<b>{html.escape(str(c.ticker))}:</b> "
+        # Juda uzun matn xom holatda bo'linadi (escape'dan oldin), HTML entity buzilmaydi.
+        pieces = [raw[i:i + _DIAG_PIECE] for i in range(0, len(raw), _DIAG_PIECE)]
+        for k, piece in enumerate(pieces):
+            part = (label if k == 0 else "\n") + html.escape(piece)
+            if len(chunk) + len(part) > _MAX_MESSAGE:
+                messages.append(chunk)
+                chunk = title + " (davomi)" + part
+            else:
+                chunk += part
+    if chunk != title:
+        messages.append(chunk)
     return messages
