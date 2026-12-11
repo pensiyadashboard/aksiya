@@ -1,0 +1,162 @@
+"""Telegram research watchlist. Not trade signals and never a quota.
+
+ONLY date-verified DATA_COMPLETE V5 candidates are ranked. A high score is not
+a validated investing edge. This module cannot place orders or alter PAPER.
+"""
+from __future__ import annotations
+
+import html
+import math
+import re
+from datetime import date, datetime, timezone
+from typing import Any, Optional
+from urllib.parse import quote
+
+from evidence_quality import assess_evidence
+
+_SYMBOL = re.compile(r"^[A-Z][A-Z0-9\-]{0,6}$")
+_MAX_MESSAGE = 3500
+
+
+def _finite(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    try:
+        n = float(value)
+        return n if math.isfinite(n) else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _escape_short(value: Any, limit: int = 180) -> str:
+    """Truncate BEFORE HTML escaping, avoiding overflowing Telegram messages."""
+    return html.escape(str(value or "")[:limit], quote=True)
+
+
+def _score(c: Any) -> float:
+    v = _finite(getattr(c, "total_score", None))
+    return v if v is not None else -1.0
+
+
+def rank_watchlist(candidates: list, top_n: int = 10, *,
+                   asof: Optional[date] = None, market_data_ok: bool = False,
+                   universe_complete: bool = False, scoring_mode: str = "v5") -> list:
+    """Return 0..top_n data-complete observations, never a PAPER recommendation."""
+    if scoring_mode != "v5" or not market_data_ok or not universe_complete:
+        return []
+    result = []
+    seen = set()
+    for c in candidates:
+        ticker = str(getattr(c, "ticker", "")).strip().upper()
+        if not _SYMBOL.fullmatch(ticker) or ticker in seen:
+            continue
+        if _score(c) < 0:
+            continue
+        quality = assess_evidence(
+            c, asof=asof, scoring_mode=scoring_mode,
+            market_data_ok=market_data_ok, universe_complete=universe_complete
+        )
+        if quality.tier != "DATA_COMPLETE":
+            continue
+        seen.add(ticker)
+        result.append(c)
+    result.sort(
+        key=lambda c: (_score(c),
+                       _finite(getattr(c, "tech_score", None)) or 0,
+                       _finite(getattr(c, "rs_vs_spy_pct", None)) or 0),
+        reverse=True,
+    )
+    return result[:max(0, min(20, int(top_n)))]
+
+
+def _fmt(value: Any, digits: int = 1, suffix: str = "") -> str:
+    n = _finite(value)
+    return f"{n:.{digits}f}{suffix}" if n is not None else "nomaʼlum"
+
+
+def _candidate_block(c: Any, idx: int, asof: date) -> str:
+    ticker = str(c.ticker).strip().upper()
+    safe = _escape_short(ticker, 10)
+    quality = assess_evidence(c, asof=asof, scoring_mode="v5",
+                              market_data_ok=True, universe_complete=True)
+    # No PAPER label here: even KUCHLI KIRISH does NOT prove a journal entry.
+    price_date = _escape_short(getattr(c, "price_date", ""), 10)
+    note = _escape_short(getattr(c, "decision_reason", "") or
+                         "Savdo uchun ishonchlilik tasdiqlanmagan", 240)
+    news_status = getattr(c, "news_status", "")
+    if news_status == "empty":
+        news = "7 kunda sanali xabar yoʻq (ijobiy dalil emas)"
+    elif news_status == "ok":
+        news = _escape_short(getattr(c, "catalyst_note", "") or
+                             "Sarlavhalar tekshirildi, mustaqil tasdiq emas", 160)
+    else:
+        news = "manba holati nomaʼlum"
+    history = ("In-sample tarixiy diagnostika mavjud (natija tasdiqlanmagan)"
+               if quality.has_historical_support else
+               "In-sample tarixiy dalil zaif; strategiya ustunligi tasdiqlanmagan")
+    yf = quote(ticker, safe="-")
+    tv = quote(ticker.replace("-", "."), safe=".")
+    return (
+        f"<b>{idx}. {safe}</b> · {_escape_short(getattr(c, 'sector', ''), 45)}\n"
+        f"Narx: <b>USD {_fmt(getattr(c, 'close', None), 2)}</b> · narx sanasi {price_date}\n"
+        f"V5 saralash balli: {_fmt(getattr(c, 'total_score', None), 0)}/100 "
+        f"(foyda ehtimoli emas)\n"
+        f"Texnik: {_fmt(getattr(c, 'tech_score', None), 0)} · SPY ga nisbatan: "
+        f"{_fmt(getattr(c, 'rs_vs_spy_pct', None), 1, '%')}\n"
+        f"Fundamental: qamrov {_fmt(getattr(c, 'coverage', None), 0, '%')}; "
+        f"P/E {_fmt(getattr(c, 'pe_ratio', None))}; "
+        f"daromad oʻsishi {_fmt(getattr(c, 'rev_growth_pct', None), 1, '%')}\n"
+        f"Yangiliklar: {news}\n"
+        f"Tarix: {history}\n"
+        f"Cheklov: {note}\n"
+        f"<i>Faqat tadqiqot kuzatuvi. Xarid signali yoki PAPER order emas.</i>\n"
+        f'<a href="https://finance.yahoo.com/quote/{yf}">Yahoo</a> · '
+        f'<a href="https://www.tradingview.com/chart/?symbol={tv}">Grafik</a>'
+    )
+
+
+def build_watchlist_messages(
+    candidates: list, *, top_n: int = 10, scoring_mode: str = "v5",
+    scanned: int = 0, shortlisted: int = 0,
+    asof: Optional[date] = None,
+    market_data_ok: bool = False, universe_complete: bool = False,
+    scan_failed: bool = False, degraded: bool = False,
+) -> list[str]:
+    """No ranked results on failed scans. All HTML segments stay under limit."""
+    day = asof or datetime.now(timezone.utc).date()
+    if scan_failed or degraded or not market_data_ok or not universe_complete:
+        return [
+            "<b>⛔ KUZATUV REYTINGI BLOKLANDI</b>\n"
+            "Skan yoki maʼlumot manbasi toʻliq tekshirilmadi. "
+            "Yangi reyting berilmadi. Asosiy hisobotdagi diagnostikani tekshiring."
+        ]
+    if scoring_mode != "v5":
+        return ["<b>⚠️ Kuzatuv reytingi mavjud emas</b>\n"
+                "Bu maʼlumot sifati filtri faqat V5 rejimi uchun tekshirilgan."]
+    ranked = rank_watchlist(
+        candidates, top_n=top_n, asof=day, market_data_ok=market_data_ok,
+        universe_complete=universe_complete, scoring_mode=scoring_mode
+    )
+    excluded = len(candidates) - len(ranked)
+    header = (
+        f"<b>🔎 TOP {len(ranked)} MAʼLUMOTI TEKSHIRILGAN KUZATUV</b>\n"
+        f"<i>Hisobot sanasi {day.isoformat()} | Narx sanasi har bir tikerda alohida</i>\n"
+        f"<i>Tekshirildi {scanned} · Chuqur baholandi {shortlisted} · "
+        f"Roʻyxatga kirmagan {max(0, excluded)}</i>\n"
+        "<i>Ball — faqat saralash ko'rsatkichi. Tarixiy strategiya "
+        "SPYdan yomon natija bergan; prognoz kuchi isbotlanmagan. "
+        "TOP 10 kvota emas, hech biri mos kelmasligi mumkin.</i>"
+    )
+    if not ranked:
+        return [header + "\n\n⚠️ Talab etilgan maʼlumot sifati mezonlariga javob beradigan nomzod topilmadi."]
+    messages, current = [], header
+    for i, c in enumerate(ranked, 1):
+        block = _candidate_block(c, i, day)
+        # Bounded candidate components; never generate an oversized single block.
+        if len(block) + len(current) + 2 > _MAX_MESSAGE:
+            messages.append(current)
+            current = f"<b>🔎 KUZATUV DAVOMI ({day.isoformat()})</b>\n\n{block}"
+        else:
+            current += "\n\n" + block
+    messages.append(current)
+    return messages
