@@ -29,8 +29,73 @@ Ushbu loyiha GitHub Actions serverlarida **mutlaqo bepul** ishlaydi:
 2. **New repository secret** tugmasini bosib ikkita maxfiy kalit qo'shing:
    - Nomi: `TELEGRAM_BOT_TOKEN` | Qiymati: BotFather bergan token
    - Nomi: `TELEGRAM_CHAT_ID` | Qiymati: sizning Chat ID raqamingiz
+3. **Ixtiyoriy:** har bir aksiyaga qisqa AI izoh qo'shish uchun uchinchi kalitni qo'shing:
+   - Nomi: `GEMINI_API_KEY` | Qiymati: [Google AI Studio](https://aistudio.google.com/apikey) dan olingan bepul API kalit
+   > Bu kalit bo'lmasa ham bot to'liq ishlaydi, faqat AI izohlari chiqmaydi.
 
 ### 5-qadam: Birinchi marta qo'lda sinab ko'ring
 1. Repository'ning yuqori menyusidan **Actions** bo'limiga o'ting.
 2. Chap tarafdan **10-15 Kunlik Swing Skriner (Telegram)** ni tanlang.
 3. **Run workflow** tugmasini bosing (xohlasangiz kapital va risk foizini o'zgartiring) -> 2–3 daqiqada Telegram'ingizga TOP 10 hisobot va CSV fayl keladi!
+
+---
+
+## Qo'lda ishga tushirish sozlamalari (Run workflow)
+
+**Run workflow** tugmasini bosganda quyidagi maydonlarni o'zgartirish mumkin. Avtomatik (dushanba/chorshanba) ishga tushishda standart qiymatlar ishlatiladi.
+
+| Maydon | Standart | Ma'nosi |
+|---|---|---|
+| `capital` | `10000` | Savdo kapitali ($). Aksiyalar soni shunga qarab hisoblanadi. |
+| `risk_pct` | `1.5` | Bitta savdoda kapitalning necha foizini xavf ostiga qo'yish. |
+| `universe` | `all` | Qaysi aksiyalar tekshiriladi (pastga qarang). |
+| `sector_filter` | `all` | Faqat bitta sohani tekshirish (pastga qarang). |
+| `target_chat_id` | bo'sh | Natijani boshqa Telegram chat/guruhga yuborish. Bo'sh bo'lsa `TELEGRAM_CHAT_ID` ishlatiladi. |
+| `check_ticker` | bo'sh | Faqat bitta aksiyani tekshirish, masalan `NVDA`. |
+
+### Bozor (`universe`)
+
+| Qiymat | Nima tekshiriladi |
+|---|---|
+| `all` | S&P 500 + NASDAQ-100 (~500 ta aksiya) |
+| `all900` | S&P 500 + S&P 400 MidCap + NASDAQ-100 (~900 ta aksiya). Ko'proq imkoniyat, lekin ishlash vaqti 2 barobar uzoqroq. |
+| `sp500` | Faqat S&P 500 |
+| `nasdaq100` | Faqat NASDAQ-100 |
+
+### Soha filtri (`sector_filter`)
+
+| Qiymat | Qaysi sohalar kiradi |
+|---|---|
+| `all` | Barcha sohalar (bitta sohadan ko'pi bilan 2 ta aksiya TOP 10 ga kiradi) |
+| `it` | Texnologiya va Aloqa/Media |
+| `energy` | Yoqilg'i va Energetika |
+| `healthcare` | Tibbiyot |
+| `consumer` | Iste'mol va Oziq-ovqat/Maishiy |
+| `financials` | Moliya va Bank |
+| `industrials` | Sanoat va Xomashyo |
+
+Soha tanlanganda "bitta sohadan 2 ta" cheklovi olib tashlanadi va TOP 10 butunlay o'sha sohadan tuziladi.
+
+---
+
+## Backtest qanday hisoblanadi
+
+Har bir nomzod uchun so'nggi ~18 oylik tarix bo'yicha xuddi shu texnik signal sinab ko'riladi:
+- Kirish: signal kuni yopilish narxi. Stop: 1.5 × ATR, maqsad: 3 × ATR, +1.5 ATR dan keyin stop kirish narxiga suriladi, ko'pi bilan 15 kun ushlanadi.
+- **RS vs SPY** har bir tarixiy kun uchun o'sha kungacha bo'lgan ma'lumotdan alohida hisoblanadi (oldin bitta qat'iy qiymat ishlatilardi).
+- **Komissiya va sirpanish** kirishda ham, chiqishda ham ayiriladi. Standart: har bir tomonga 0.1%. O'zgartirish uchun workflow'dagi `env` bo'limiga `BT_COMMISSION_PCT: '0.05'` kabi qator qo'shing.
+
+Natijada **Win rate** (yutuqli savdolar foizi) va **Profit factor** (jami foyda / jami zarar) hisobotda ko'rsatiladi.
+
+---
+
+## Kompyuterda sinash
+
+```bash
+pip install -r requirements.txt
+python scanner.py --demo                 # internetsiz, sun'iy ma'lumot bilan sinov
+python scanner.py --ticker NVDA          # bitta aksiya
+python scanner.py --sector energy        # bitta soha
+UNIVERSE=all900 python scanner.py        # 900 ta aksiya
+```
+Telegram'ga yuborish uchun `TELEGRAM_BOT_TOKEN` va `TELEGRAM_CHAT_ID` muhit o'zgaruvchilarini o'rnating.

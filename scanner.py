@@ -75,6 +75,10 @@ SECTOR_LABELS_UZ = {
     "industrials": "Sanoat va Xomashyo",
 }
 
+# Backtest komissiyasi + sirpanish, har bir tomon uchun (kirish va chiqish), foizda.
+# Masalan 0.1 => kirishda 0.1% va chiqishda 0.1% (jami ~0.2%).
+BT_COMMISSION_PCT = float(os.getenv("BT_COMMISSION_PCT", "0.1")) / 100.0
+
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
 }
@@ -387,8 +391,38 @@ def score_fundamentals(fund: FundamentalMetrics) -> Tuple[int, bool]:
     return score, True
 
 
-def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, float, int]:
+def rolling_rs_vs_spy(df: pd.DataFrame, spy_df: Optional[pd.DataFrame]) -> pd.Series:
+    """Har bir kun uchun RS vs SPY (compute_relative_strength bilan bir xil formula).
+
+    SPY ma'lumoti bo'lmasa, neytral 0.0 qaytariladi (ijobiy deb taxmin qilinmaydi).
+    """
+    c = df["Close"].astype(float)
+    if spy_df is None or spy_df.empty:
+        return pd.Series(0.0, index=df.index)
+    spy_c = spy_df["Close"].astype(float).reindex(df.index).ffill()
+    ret20 = (c / c.shift(20) - 1.0) * 100.0
+    ret60 = (c / c.shift(60) - 1.0) * 100.0
+    spy20 = (spy_c / spy_c.shift(20) - 1.0) * 100.0
+    spy60 = (spy_c / spy_c.shift(60) - 1.0) * 100.0
+    rs = 0.5 * (ret20 - spy20) + 0.5 * (ret60 - spy60)
+    return rs.round(1).fillna(0.0)
+
+
+def quick_backtest(
+    df: pd.DataFrame,
+    spy_df: Optional[pd.DataFrame] = None,
+    max_hold_days: int = 15,
+    commission_pct: Optional[float] = None,
+) -> Tuple[float, float, int]:
+    """Tarixiy signal backtesti. Natija R birligida (1R = kirish - stop).
+
+    - RS vs SPY har bir kun uchun o'sha kungacha bo'lgan ma'lumotdan hisoblanadi.
+    - Komissiya (va sirpanish) kirishda ham, chiqishda ham hisobga olinadi.
+    """
+    if commission_pct is None:
+        commission_pct = BT_COMMISSION_PCT
     ind = compute_indicators(df)
+    rs_series = rolling_rs_vs_spy(ind, spy_df)
     r_results: List[float] = []
     i = 200
     n = len(ind)
@@ -397,7 +431,8 @@ def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, fl
         atr = float(row["ATR14"])
         high252 = float(row["High252"]) if pd.notna(row["High252"]) else float(row["Close"])
         dist52 = ((float(row["Close"]) - high252) / high252) * 100.0 if high252 > 0 else 0.0
-        if score_technical(row, rs_vs_spy=1.0, dist_52w=dist52) >= 75 and atr > 0:
+        rs_i = float(rs_series.iloc[i])
+        if score_technical(row, rs_vs_spy=rs_i, dist_52w=dist52) >= 75 and atr > 0:
             entry = float(row["Close"])
             sl = entry - 1.5 * atr
             be_trigger = entry + 1.5 * atr
@@ -421,7 +456,8 @@ def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, fl
                     exit_p = float(bar["Close"])
                     i = j
                     break
-            net_pnl = (exit_p - entry) - (entry * 0.001)
+            fees = (entry + exit_p) * commission_pct
+            net_pnl = (exit_p - entry) - fees
             r_results.append(net_pnl / risk)
         i += 1
 
@@ -1181,7 +1217,7 @@ def run_pipeline(
         last = ind.iloc[-1]
         rs_vs_spy, dist_52w = compute_relative_strength(df, spy_ret20, spy_ret60)
         t_score = score_technical(last, rs_vs_spy=rs_vs_spy, dist_52w=dist_52w)
-        wr, pf, cnt = quick_backtest(df)
+        wr, pf, cnt = quick_backtest(df, price_map.get("SPY"))
         fund = demo_funds.get(single, FundamentalMetrics()) if demo else fetch_fundamental(single)
         res = build_candidate(single, df, t_score, rs_vs_spy, dist_52w, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
         if pf < 1.2 or wr < 45.0 or cnt < 5:
@@ -1218,7 +1254,7 @@ def run_pipeline(
 
         evaluated: List[CandidateResult] = []
         for t, df, t_score, rs_vs_spy, dist_52w, last in shortlist:
-            wr, pf, cnt = quick_backtest(df)
+            wr, pf, cnt = quick_backtest(df, price_map.get("SPY"))
             fund = demo_funds[t] if demo else fetch_fundamental(t)
             evaluated.append(
                 build_candidate(t, df, t_score, rs_vs_spy, dist_52w, last, fund, capital, risk_pct, size_mult, wr, pf, cnt)
