@@ -55,3 +55,27 @@ def test_summary_and_render_no_buy_language():
     text = "\n".join(fc.render(j, new, "2026-01-01")).lower()
     assert "sotib ol" not in text and "tavsiyasi emas" in text
     assert all(len(m) <= 3600 for m in fc.render(j, new, "x"))
+
+
+def test_enrich_records_errors_and_flags():
+    import types
+    pm, p = _panel()
+    new = fc.make_forecasts(p, pm)
+    ok = types.SimpleNamespace(data_ok=True, days_to_earnings=7, sector="X", extra={"revenueGrowth": 0.1}, debt_to_equity=0.5,
+                               raw_sector="Tech")
+    calls = {"n": 0}
+
+    def ff(t):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("tarmoq")
+        return ok
+
+    fc.enrich(new, ff, lambda t: (50.0, "x", "empty"))
+    its = [i for f in new if f["method"] != "tasodifiy" for i in f["picks"]]
+    assert any(i["tahlil"].get("fund_status", "").startswith("xato") for i in its)
+    assert any("fund" in i["tahlil"] and i["tahlil"]["earn_days"] == 7 for i in its)
+    assert all(i["tahlil"]["news_status"] == "empty" for i in its)
+    assert all("tahlil" not in i for f in new if f["method"] == "tasodifiy" for i in f["picks"])
+    msg = "\n".join(fc.render(fc.empty_journal(), new, "x"))
+    assert "hisobot oynada" in msg

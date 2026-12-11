@@ -85,6 +85,44 @@ def make_forecasts(p: "hs.Panel", pm: Dict[str, pd.DataFrame], seed: Optional[in
     return res
 
 
+def enrich(forecasts: List[Dict], fetch_fund=None, fetch_news=None) -> None:
+    """Prognoz kartasi uchun fundamental va yangilik ma'lumoti (har tiker bir marta). Xato jim yutilmaydi: holat yoziladi.
+
+    fund: V5 fundamental ball (0-100) va qamrov (maks. 100); earn_days: hisobotgacha kunlar (15 sessiyalik oyna
+    ichida bo'lsa xavf belgisi); news: ok | empty | error va 7 kunlik kalit-so'z bahosi (mustaqil tasdiq emas).
+    """
+    import analysis_v5
+    if fetch_fund is None or fetch_news is None:
+        import scanner as sc
+        fetch_fund = fetch_fund or sc.fetch_fundamental
+        fetch_news = fetch_news or analysis_v5.news_context
+    cache: Dict[str, Dict] = {}
+    for f in forecasts:
+        if f["method"] == "tasodifiy":
+            continue
+        for it in f["picks"]:
+            t = it["t"]
+            if t not in cache:
+                info: Dict = {}
+                try:
+                    fm = fetch_fund(t)
+                    if getattr(fm, "data_ok", False):
+                        sc_, cov = analysis_v5.fundamental_v5(fm)
+                        info.update(fund=int(sc_), fund_cov=int(cov), earn_days=fm.days_to_earnings,
+                                    sector=getattr(fm, "sector", ""))
+                    else:
+                        info["fund_status"] = "ma'lumot yo'q"
+                except Exception as e:  # noqa: BLE001
+                    info["fund_status"] = f"xato: {type(e).__name__}"
+                try:
+                    ns, _note, st = fetch_news(t)
+                    info.update(news_score=float(ns), news_status=st)
+                except Exception as e:  # noqa: BLE001
+                    info["news_status"] = f"xato: {type(e).__name__}"
+                cache[t] = info
+            it["tahlil"] = cache[t]
+
+
 def evaluate(journal: Dict, p: "hs.Panel") -> int:
     """Pishgan prognozlarni baholaydi; yangi baholanganlar sonini qaytaradi."""
     n_done = 0
@@ -159,7 +197,13 @@ def render(journal: Dict, new: List[Dict], asof: str) -> List[str]:
         lines = [f"\n<b>{f['method'].upper()}</b> (TOP {TOP}, nomzodlar: {f['pool_n']})"]
         for it in f["picks"]:
             lv = "" if it["stop"] is None else f" | stop {it['stop']:.2f} / maqsad {it['target']:.2f}"
-            lines.append(f"• {it['t']} ${it['close']:.2f}, 52h {it['dist_52w']:+.0f}%{lv}")
+            a = it.get("tahlil") or {}
+            fd = f" | fund {a['fund']}/100" if "fund" in a else ""
+            er = a.get("earn_days")
+            fl = " ⚠️hisobot oynada" if isinstance(er, (int, float)) and 0 <= er <= 21 else ""
+            ns = a.get("news_status")
+            nw = "" if ns is None else f" | yangilik {ns}" + (f" {a['news_score']:.0f}" if ns == "ok" else "")
+            lines.append(f"• {it['t']} ${it['close']:.2f}, 52h {it['dist_52w']:+.0f}%{lv}{fd}{nw}{fl}")
         msgs.append("\n".join(lines))
     s = summarize(journal)
     tab = ["\n<b>Natijalar (baholangan prognozlar, SPY'ga nisbatan, xarajat bilan)</b>"]
@@ -211,6 +255,8 @@ def main(argv=None) -> int:
     asof = p.dates[-1].strftime("%Y-%m-%d")
     done = evaluate(journal, p)
     new = make_forecasts(p, pm)
+    if not a.demo:
+        enrich(new)
     added = add_forecasts(journal, new)
     print(f"Sana {asof}: {done} ta prognoz baholandi, {added} ta yangisi yozildi, jami {len(journal['forecasts'])}.")
     msgs = render(journal, new, asof)
