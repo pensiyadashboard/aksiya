@@ -23,10 +23,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Loyihani yuklab olish
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Python 3.12 ni sozlash
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -34,7 +34,7 @@ jobs:
         run: pip install --quiet "requests>=2.31.0"
 
       - name: Portfel holatini tiklash
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: bot_state
           key: bot-state-${{ github.run_id }}
@@ -48,7 +48,7 @@ jobs:
 
       - name: Portfel holatini saqlash
         if: always() && hashFiles('bot_state/state.json') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: bot_state
           key: bot-state-${{ github.run_id }}
@@ -64,3 +64,11 @@ jobs:
           for id in $ids; do
             gh api -X DELETE "repos/${{ github.repository }}/actions/caches/$id" >/dev/null || true
           done
+
+      # Public repoda 60 kun commit bo'lmasa GitHub jadvalli workflow'larni o'chiradi.
+      - name: Jadvalni faol saqlash
+        if: always() && github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/telegram_bot.yml/enable"
