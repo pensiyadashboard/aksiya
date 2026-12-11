@@ -1,0 +1,10 @@
+# Prospective frozen watchlist — 2026-12-10 NY close
+Source: https://github.com/pensiyadashboard/aksiya-audit/issues/33#issuecomment-7625828442
+Recorded December 11, 2026. This is a *snapshot of a diagnostic report*, not a verified independent stock price feed or buy recommendation. Preserve this CSV unmodified, including anomalies. Claude's diagnostics used 2026-12-10 NY closing data and reported 518 universe, 514 priced, 513 liquid, 352 after 52w gate, 178 after technical gate, 50 deep evaluated, zero buy/PAPER signals. One name scored 70 yet failed another hard gate; 43 failed historical-evidence gate and 49 failed score. News mostly neutral.
+
+## Prespecified outcome plan (no model training or tuning with these results)
+- First assess these ten tickers at 10 and 15 **complete NYSE trading sessions after** snapshot day (2026-12-10). Benchmark SPY over identical dates. Use adjusted total-return close-to-close series consistently for stocks and SPY, record cash dividend/splits and missing/erroneous prices. Reference close_usd in CSV is raw scanner-reported close for audit, not necessarily total-return adjusted.
+- Return: R_i(h) = P_adj_i(t+h)/P_adj_i(t) - 1, R_spy likewise; excess = R_i - R_spy. Summarize equal-weight mean excess, median, % of 10 outperforming SPY, dispersion and missing data. Note this is a retrospective follow-up of a *prospectively frozen* list and does NOT demonstrate alpha; 10 observations and market/regime selection imply weak evidence.
+- No missing-price substitution, survivorship corrections, retroactive ticker replacement, backfilling signals or selecting better endpoints. Show 1%, 10bps/side cost sensitivity separately if simulating transactions; close-to-close observation is not an executable next-open trade. Distinguish absolute positive returns from relative SPY outperformance.
+- Prospective tracking is informational only. No PAPER journal changes or entries, no Telegram webhook changes, LIVE locked. DO NOT merge without explicit owner permission.
+- No performance numbers are available yet. Preserve original source and snapshot commit for reproducibility.
