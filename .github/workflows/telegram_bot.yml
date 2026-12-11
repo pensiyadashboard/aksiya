@@ -3,10 +3,24 @@ name: Telegram Bot (tugmalar va portfel)
 # GitHub Actions doimiy server emas, shuning uchun bot har 10 daqiqada
 # bir marta ishga tushib, Telegram'dagi yangi tugma bosishlar va buyruqlarni
 # qayta ishlaydi. (GitHub jadvali ba'zan bir necha daqiqaga kechikadi.)
+#
+# Holat: bot_state/state.enc (AES-256-GCM, kalit STATE_KEY secret).
+# Zaxira: mazmun o'zgargan har safar shifrlangan nusxa artifact sifatida 90 kun saqlanadi
+# (bot-state-backup-<seq>). Keshdagi holat yo'qolsa yoki eski nusxaga qaytsa (seq kichik),
+# bot fail-closed to'xtaydi; "recover_from_backup" bilan qo'lda tiklanadi.
 on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
+    inputs:
+      init_state:
+        description: "Faqat BIRINCHI marta: hech qanday holat va zaxira bo'lmasa bo'sh portfel yaratish"
+        required: false
+        default: 'false'
+      recover_from_backup:
+        description: "Keshdagi holat yo'qolgan yoki eskirgan bo'lsa: oxirgi shifrlangan zaxiradan tiklash"
+        required: false
+        default: 'false'
 
 # Ikki nusxa bir vaqtda ishlab, bitta tugmani ikki marta qayta ishlamasligi uchun
 concurrency:
@@ -15,12 +29,15 @@ concurrency:
 
 permissions:
   contents: read
-  actions: write   # eski kesh nusxalarini tozalash uchun
+  actions: write   # kesh/artifact zaxiralarini boshqarish uchun
 
 jobs:
   poll:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
     steps:
       - name: Loyihani yuklab olish
         uses: actions/checkout@v5
@@ -31,44 +48,117 @@ jobs:
           python-version: '3.12'
 
       - name: Kutubxonani o'rnatish
-        run: pip install --quiet "requests>=2.31.0"
+        run: pip install --quiet "requests>=2.31.0" "cryptography>=46,<52"
 
-      - name: Portfel holatini tiklash
+      - name: Oxirgi shifrlangan zaxirani aniqlash
+        id: backup
+        run: |
+          best=$(gh api "repos/$REPO/actions/artifacts?per_page=100" --jq \
+            '[.artifacts[] | select(.expired | not) | select(.name | startswith("bot-state-backup-"))] | sort_by(.name) | last | if . == null then "" else "\(.name) \(.id)" end')
+          if [ -n "$best" ]; then
+            name=${best% *}; id=${best#* }
+            seq=$((10#${name#bot-state-backup-}))
+          else
+            seq=0; id=""
+          fi
+          echo "Zaxira: seq=$seq"
+          echo "min_seq=$seq" >> "$GITHUB_OUTPUT"
+          echo "artifact_id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: Portfel holatini tiklash (shifrlangan)
+        id: restore_enc
+        uses: actions/cache/restore@v5
+        with:
+          path: bot_state/state.enc
+          key: bot-state-enc-${{ github.run_id }}
+          restore-keys: bot-state-enc-
+
+      # Bir martalik migratsiya: shifrlangan holat hali yo'q bo'lsa, eski ochiq holatni
+      # tiklaymiz; bot.py uni shifrlaydi, qayta o'qib tekshiradi va shundan keyingina o'chiradi.
+      - name: Eski (shifrlanmagan) holatni tiklash
+        if: steps.restore_enc.outputs.cache-matched-key == ''
         uses: actions/cache/restore@v5
         with:
           path: bot_state
           key: bot-state-${{ github.run_id }}
           restore-keys: bot-state-
 
+      - name: Zaxiradan tiklash (qo'lda so'ralganda)
+        if: github.event.inputs.recover_from_backup == 'true'
+        env:
+          ARTIFACT_ID: ${{ steps.backup.outputs.artifact_id }}
+        run: |
+          if [ -z "$ARTIFACT_ID" ]; then echo "Zaxira topilmadi"; exit 1; fi
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID/zip" > /tmp/backup.zip
+          mkdir -p bot_state && unzip -o /tmp/backup.zip -d bot_state
+          test -s bot_state/state.enc
+
       - name: Tugmalar va buyruqlarni qayta ishlash
+        id: bot
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Portfel holatini shifrlash kaliti (python state_store.py --new-key)
+          STATE_KEY: ${{ secrets.STATE_KEY }}
+          BOT_STATE_MIN_SEQ: ${{ steps.backup.outputs.min_seq }}
+          BOT_STATE_INIT: ${{ github.event.inputs.init_state || 'false' }}
         run: python -u bot.py
 
-      - name: Portfel holatini saqlash
-        if: always() && hashFiles('bot_state/state.json') != ''
+      - name: Yangi seq'ni aniqlash
+        id: seq
+        if: steps.bot.outcome == 'success'
+        env:
+          MIN_SEQ: ${{ steps.backup.outputs.min_seq }}
+        run: |
+          seq=$(cat bot_state/state.enc.seq)
+          echo "seq=$seq" >> "$GITHUB_OUTPUT"
+          echo "padded=$(printf '%08d' "$seq")" >> "$GITHUB_OUTPUT"
+          if [ "$seq" -gt "$MIN_SEQ" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; else echo "changed=false" >> "$GITHUB_OUTPUT"; fi
+
+      # Avval doimiyroq zaxira (artifact, 90 kun), keyin kesh.
+      - name: Shifrlangan zaxira (artifact)
+        id: upload
+        if: steps.bot.outcome == 'success' && steps.seq.outputs.changed == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: bot-state-backup-${{ steps.seq.outputs.padded }}
+          path: bot_state/state.enc
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Portfel holatini saqlash (kesh)
+        id: save
+        if: steps.bot.outcome == 'success' && steps.upload.outcome != 'failure'
         uses: actions/cache/save@v5
         with:
-          path: bot_state
-          key: bot-state-${{ github.run_id }}
+          path: bot_state/state.enc
+          key: bot-state-enc-${{ github.run_id }}
 
-      - name: Eski holat nusxalarini tozalash
-        if: always()
+      # Faqat yangi holat ham zaxiraga, ham keshga muvaffaqiyatli saqlangandan keyin.
+      - name: Eski nusxalarni tozalash
+        if: steps.save.outcome == 'success'
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          ids=$(gh api "repos/${{ github.repository }}/actions/caches?key=bot-state-&sort=created_at&direction=desc&per_page=100" \
-            --jq '.actions_caches[5:][].id')
-          for id in $ids; do
-            gh api -X DELETE "repos/${{ github.repository }}/actions/caches/$id" >/dev/null || true
+          list() { gh api "repos/$REPO/actions/caches?key=$1&sort=created_at&direction=desc&per_page=100" --jq "$2"; }
+          # Hozirgi saqlangan kesh haqiqatan mavjudligini tekshiramiz.
+          if [ -z "$(list "bot-state-enc-${{ github.run_id }}" '.actions_caches[0].id')" ]; then
+            echo "Yangi kesh topilmadi, tozalash bekor qilindi"; exit 0
+          fi
+          for id in $(list bot-state-enc- '.actions_caches[5:][].id'); do
+            gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true
+          done
+          # Eski ochiq (shifrlanmagan) keshlar butunlay o'chiriladi.
+          for id in $(list bot-state- '[.actions_caches[] | select(.key | startswith("bot-state-enc-") | not)][].id'); do
+            gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true
+          done
+          # Eng yangi 20 ta zaxira artifact qoladi.
+          for id in $(gh api "repos/$REPO/actions/artifacts?per_page=100" --jq \
+              '[.artifacts[] | select(.name | startswith("bot-state-backup-"))] | sort_by(.name) | reverse | .[20:][].id'); do
+            gh api -X DELETE "repos/$REPO/actions/artifacts/$id" >/dev/null || true
           done
 
       # Public repoda 60 kun commit bo'lmasa GitHub jadvalli workflow'larni o'chiradi.
       - name: Jadvalni faol saqlash
         if: always() && github.event_name == 'schedule'
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/telegram_bot.yml/enable"
+        run: gh api -X PUT "repos/$REPO/actions/workflows/telegram_bot.yml/enable"

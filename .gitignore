@@ -22,3 +22,7 @@ bot_state/
 Thumbs.db
 .idea/
 .vscode/
+paper_state/
+paper_jurnal.csv
+*.enc
+*.seq

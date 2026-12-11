@@ -16,6 +16,7 @@ import html
 import io
 import json
 import os
+import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -24,6 +25,10 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 import requests
+
+import paper_journal as pj
+import state_store
+import tg_send
 from analysis_v5 import technical_v5, fundamental_v5, historical_v5, news_context, halal_status, data_fresh
 
 FALLBACK_TICKERS = [
@@ -1112,6 +1117,7 @@ def build_telegram_messages(
     market_line: str,
     sector_label: str,
     single_ticker: Optional[str] = None,
+    paper: bool = False,
 ) -> List[str]:
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     eff_risk_usd = capital * risk_pct * size_mult
@@ -1119,7 +1125,10 @@ def build_telegram_messages(
         title = f"<b>🔎 {html.escape(single_ticker)} — SWING TAHLILI</b>"
         subtitle = f"<i>📅 {date_str} | 💰 Kapital: ${capital:,.0f} (Risk: ${eff_risk_usd:,.0f})</i>"
     else:
-        title = f"<b>📊 10–15 KUNLIK SWING TAVSIYALAR (TOP {len(top_results)})</b>"
+        title = (
+            f"<b>📝 PAPER: 10–15 KUNLIK SWING SIGNALLARI (TOP {len(top_results)})</b>" if paper
+            else f"<b>📊 10–15 KUNLIK SWING TAVSIYALAR (TOP {len(top_results)})</b>"
+        )
         subtitle = (
             f"<i>📅 {date_str} | Soha: {html.escape(sector_label)}</i>\n"
             f"<i>🔎 Tekshirildi: <b>{total_scanned} ta aksiya</b> → {shortlist_count} ta saralandi → TOP {len(top_results)}</i>\n"
@@ -1176,6 +1185,9 @@ def build_telegram_messages(
         )
 
     footer = (
+        "\n\n━━━━━━━━━━━━━━━\n<i>📝 PAPER rejim: bu ro'yxat savdo tavsiyasi emas. Signallar virtual hisobda "
+        "kuzatiladi va natijasi jurnalga yoziladi (keyingi ochilish narxi, stop, maqsad, komissiya).</i>"
+    ) if paper else (
         "\n\n━━━━━━━━━━━━━━━\n<i>💡 Qoida: Narx 🛡 Stopni nolga surish darajasiga yetganda Stop-Loss ni "
         "kirish narxingizga ko'taring. Savdo ochsangiz, pastdagi «📥 Olindi» tugmasini bosing (bot ~10 daqiqa ichida javob beradi, /portfel — ochiq savdolar).</i>"
     )
@@ -1194,7 +1206,7 @@ def build_telegram_messages(
     return messages
 
 
-def build_inline_keyboard(top_results: List[CandidateResult]) -> Dict:
+def build_inline_keyboard(top_results: List[CandidateResult], allow_buy: bool = True) -> Dict:
     rows: List[List[Dict[str, str]]] = []
     top_buttons = [
         {
@@ -1207,7 +1219,7 @@ def build_inline_keyboard(top_results: List[CandidateResult]) -> Dict:
         rows.append(top_buttons[i : i + 3])
 
     buy_buttons = []
-    for r in top_results[:10]:
+    for r in (top_results[:10] if allow_buy else []):
         if r.shares <= 0 or (SCORING_MODE == "v5" and r.signal != "KUCHLI KIRISH"):
             continue
         cb = f"buy:{r.ticker}:{(r.entry_price or r.close):.2f}:{r.stop_loss:.2f}:{r.take_profit:.2f}:{r.shares}"
@@ -1231,53 +1243,28 @@ def send_telegram_report(
     sector_label: str,
     csv_path: str,
     single_ticker: Optional[str] = None,
-) -> None:
+    paper: bool = False,
+    extra_documents: Optional[List[tuple]] = None,
+) -> "tg_send.Delivery":
+    """Hisobotni yuboradi. Bitta chat yoki bo'lakdagi xato qolganlarini to'xtatmaydi."""
     messages = build_telegram_messages(
-        top_results, total_scanned, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label, single_ticker
+        top_results, total_scanned, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label,
+        single_ticker, paper=paper,
     )
-    keyboard = build_inline_keyboard(top_results)
-
-    for cid in chat_ids:
-        for idx, msg in enumerate(messages):
-            payload: Dict = {
-                "chat_id": cid,
-                "text": msg,
-                "parse_mode": "HTML",
-                "disable_web_page_preview": True,
-            }
-            if idx == len(messages) - 1:
-                payload["reply_markup"] = keyboard
-
-            resp = requests.post(
-                f"https://api.telegram.org/bot{token}/sendMessage",
-                json=payload,
-                timeout=20,
-            )
-            if not resp.ok:
-                print(f"Telegram sendMessage xatosi ({cid}, {resp.status_code}): {resp.text}")
-            resp.raise_for_status()
-
-        if not single_ticker and csv_path and os.path.isfile(csv_path):
-            send_telegram_document(token, cid, csv_path, caption=f"📎 TOP {len(top_results)} natijalar (CSV)")
+    keyboard = build_inline_keyboard(top_results, allow_buy=not paper)
+    docs: List[tuple] = []
+    if not single_ticker and csv_path and os.path.isfile(csv_path):
+        docs.append((csv_path, f"📎 TOP {len(top_results)} natijalar (CSV)", "text/csv"))
+    docs += extra_documents or []
+    return tg_send.broadcast(token, chat_ids, messages, keyboard, docs)
 
 
 def send_telegram_document(token: str, chat_id: str, file_path: str, caption: str = "") -> bool:
     """Faylni Telegram chatga hujjat sifatida yuboradi. Xato bo'lsa skriner to'xtamaydi."""
-    try:
-        with open(file_path, "rb") as fh:
-            resp = requests.post(
-                f"https://api.telegram.org/bot{token}/sendDocument",
-                data={"chat_id": chat_id, "caption": caption},
-                files={"document": (os.path.basename(file_path), fh, "text/csv")},
-                timeout=60,
-            )
-        if not resp.ok:
-            print(f"Telegram sendDocument xatosi ({chat_id}, {resp.status_code}): {resp.text}")
-            return False
-        return True
-    except (OSError, requests.RequestException) as exc:
-        print(f"Telegram sendDocument xatosi ({chat_id}): {exc}")
-        return False
+    res = tg_send.send_document(token, chat_id, file_path, caption)
+    if not res.ok:
+        print("Telegram sendDocument xatosi: " + "; ".join(res.errors))
+    return res.ok
 
 
 def select_diversified_top(
@@ -1358,53 +1345,131 @@ def allocate_portfolio(
     capital: float,
     size_mult: float,
     max_portfolio_risk_pct: float = MAX_PORTFOLIO_RISK_PCT,
+    existing: Optional["pj.Exposure"] = None,
+    reserve=None,
 ) -> Tuple[float, float]:
     """Tavsiyalar bo'yicha hajmni portfel darajasida cheklaydi.
 
     Har bir aksiya o'z riski bo'yicha hisoblanadi, lekin hammasini olsangiz jami pozitsiya
     kapitaldan, jami risk esa MAX_PORTFOLIO_RISK_PCT dan oshmasligi kerak. Reyting tartibida
     taqsimlanadi; limit tugagan aksiyalar 0 dona (faqat kuzatuv) bo'ladi.
+    existing: allaqachon ochiq va kutilayotgan pozitsiyalar. Ularning qiymati va riski
+    limitdan ayriladi, ularning tickerlari uchun yangi buyurtma berilmaydi.
+    reserve(entry, stop, order) -> (pul/dona, risk/dona): gap, slippage va komissiya zaxirasi.
+    Berilmasa avvalgidek (entry, entry - stop) ishlatiladi.
     Jami (pozitsiya qiymati, risk) qaytaradi.
     """
-    cash_left = capital
-    risk_left = capital * max_portfolio_risk_pct * size_mult
+    ex_value = existing.value if existing else 0.0
+    ex_risk = existing.risk if existing else 0.0
+    held = existing.tickers if existing else set()
+    cash_left = capital - ex_value
+    risk_left = capital * max_portfolio_risk_pct * size_mult - ex_risk
     total_value = 0.0
     total_risk = 0.0
     for r in selected:
         entry = r.entry_price or r.close
         risk_ps = max(entry - r.stop_loss, 0.01)
-        allowed = min(r.shares, int(cash_left // entry), int(risk_left // risk_ps))
+        cash_ps, res_risk_ps = (entry, risk_ps) if reserve is None else reserve(entry, r.stop_loss, pj.order_type(entry, r.close))
+        if r.ticker in held:
+            allowed = 0
+        else:
+            allowed = min(r.shares, int(max(cash_left, 0.0) // cash_ps), int(max(risk_left, 0.0) // res_risk_ps))
         allowed = max(allowed, 0)
-        if allowed < r.shares:
+        if r.ticker in held:
+            r.size_note = "allaqachon portfelda yoki kutilmoqda — yangi buyurtma yo'q"
+        elif allowed < r.shares:
             r.size_note = "kapital/risk limiti to'ldi — faqat kuzatuv" if allowed == 0 else "portfel limiti bo'yicha kamaytirildi"
         r.shares = allowed
         r.position_value = round(allowed * entry, 2)
         r.risk_usd = round(allowed * risk_ps, 2)
-        cash_left -= r.position_value
-        risk_left -= r.risk_usd
-        total_value += r.position_value
-        total_risk += r.risk_usd
+        cash_left -= allowed * cash_ps
+        risk_left -= allowed * res_risk_ps
+        # Jami: ajratilgan zaxira bilan (gap/slippage/komissiya); reserve bo'lmasa avvalgidek.
+        total_value += allowed * cash_ps
+        total_risk += allowed * res_risk_ps
     return round(total_value, 2), round(total_risk, 2)
 
 
-def send_status_message(token: str, chat_ids: List[str], text: str) -> None:
+def send_status_message(token: str, chat_ids: List[str], text: str, extra_documents: Optional[List[tuple]] = None) -> "tg_send.Delivery":
     """Qisqa holat xabarini yuboradi (masalan, bugun aksiya topilmadi). Xato skrinerni to'xtatmaydi."""
-    for cid in chat_ids:
-        try:
-            resp = requests.post(
-                f"https://api.telegram.org/bot{token}/sendMessage",
-                json={"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True},
-                timeout=20,
-            )
-            if not resp.ok:
-                print(f"Telegram holat xabari xatosi ({resp.status_code}): {resp.text[:200]}")
-        except requests.RequestException as e:
-            print(f"Telegram holat xabari xatosi: {e}")
+    return tg_send.broadcast(token, chat_ids, [text], None, extra_documents)
 
 
 def resolve_target_chat_ids() -> List[str]:
     raw = os.getenv("TARGET_CHAT_ID", "").strip() or os.getenv("TELEGRAM_CHAT_ID", "").strip()
     return [c.strip() for c in raw.split(",") if c.strip()]
+
+
+PAPER_JOURNAL_PATH = os.getenv("PAPER_JOURNAL_PATH", "paper_state/journal.enc")
+PAPER_JOURNAL_CSV = "paper_jurnal.csv"
+LAST_DELIVERY: Optional["tg_send.Delivery"] = None
+STATE_FAILURE: Optional[str] = None  # holat/jurnal xatosi: run qizil tugaydi
+
+
+@dataclass
+class TradingContext:
+    mode: str
+    mode_note: str
+    exposure: "pj.Exposure"
+    journal: Optional[Dict]
+    key: Optional[bytes]
+    warnings: List[str]
+    fatal: Optional[str] = None  # bo'lsa: yangi signal/buyurtma berilmaydi
+
+    @property
+    def paper(self) -> bool:
+        return self.mode != "live"
+
+
+def unknown_exposure() -> "pj.Exposure":
+    return pj.Exposure(value=float("inf"), risk=float("inf"), source="noma'lum")
+
+
+def load_trading_context(demo: bool) -> TradingContext:
+    """Rejim va paper jurnalni yuklaydi.
+
+    LIVE 4-bosqichgacha qulflangan. Kalit yo'q, jurnal yo'qolgan, eski nusxaga qaytgan yoki
+    buzilgan bo'lsa: fatal — yangi signal berilmaydi, xato hisobotda aytiladi (fail-closed).
+    """
+    warnings: List[str] = []
+    mode, note = pj.resolve_mode(os.getenv("TRADING_MODE", "paper"), False, "")
+    if demo:
+        return TradingContext(mode, note, pj.Exposure(), pj.empty_journal(), None, warnings)
+    try:
+        key = state_store.load_key()
+        journal = state_store.load_or_init(
+            PAPER_JOURNAL_PATH, key, "journal",
+            init=os.getenv("PAPER_JOURNAL_INIT", "").strip().lower() == "true",
+            min_seq=state_store.min_seq_from_env("PAPER_JOURNAL_MIN_SEQ"),
+            empty=pj.empty_journal(),
+        )
+        pj.validate_journal(journal)
+    except state_store.StateError as e:
+        return TradingContext(mode, note, unknown_exposure(), None, None, warnings, fatal=f"paper jurnal: {e}")
+    return TradingContext(mode, note, pj.exposure_from_journal(journal), journal, key, warnings)
+
+
+def persist_journal(ctx: TradingContext) -> bool:
+    if ctx.key is None or ctx.journal is None:
+        return False
+    try:
+        pj.validate_journal(ctx.journal)
+        res = state_store.write(PAPER_JOURNAL_PATH, ctx.journal, ctx.key, "journal")
+        ctx.journal["seq"] = res["seq"]
+        with open(PAPER_JOURNAL_PATH + ".seq", "w", encoding="utf-8") as f:
+            f.write(str(res["seq"]))
+        return True
+    except (OSError, state_store.StateError) as e:
+        ctx.fatal = f"paper jurnal saqlanmadi: {e}"
+        return False
+
+
+def block_new_orders(results: List["CandidateResult"], reason: str) -> None:
+    for r in results:
+        r.shares = 0
+        r.position_value = 0.0
+        r.risk_usd = 0.0
+        r.size_note = f"signal bekor: {reason}"
 
 
 def run_pipeline(
@@ -1416,6 +1481,9 @@ def run_pipeline(
     check_ticker: Optional[str] = None,
     top_n: int = 10,
 ) -> List[CandidateResult]:
+    global LAST_DELIVERY, STATE_FAILURE
+    LAST_DELIVERY = None
+    STATE_FAILURE = None
     single = check_ticker.strip().upper().replace(".", "-") if check_ticker else None
     sec_key = sector_filter.strip().lower() or "all"
     sector_label = SECTOR_LABELS_UZ.get(sec_key, "Barcha sohalar")
@@ -1450,6 +1518,11 @@ def run_pipeline(
 
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_ids = resolve_target_chat_ids()
+    ctx = load_trading_context(demo)
+    journal_saved = False
+    print(f"Rejim: {ctx.mode} ({ctx.mode_note}); mavjud portfel manbai: {ctx.exposure.source}")
+    if ctx.fatal:
+        print(f"XATO: {ctx.fatal}. Yangi signal berilmaydi.")
 
     if not np.isfinite(capital) or capital <= 0 or not np.isfinite(risk_pct) or not 0 < risk_pct <= .05 or not 1 <= top_n <= 20:
         raise ValueError("Kapital, risk (0–5%) yoki TOP soni noto‘g‘ri")
@@ -1457,14 +1530,15 @@ def run_pipeline(
         df = price_map.get(single)
         if df is None or len(df) < 50:
             msg = f"❌ <b>{html.escape(single)}</b> bo'yicha yetarli birja ma'lumoti topilmadi. Tiker kodini tekshiring."
+            if ctx.fatal and not demo:
+                # Holat xatosi ticker xatosidan muhimroq: birinchi qatorda aniq aytiladi.
+                msg = (f"⛔ <b>XATO: {html.escape(ctx.fatal)}.</b> Yangi signal berilmaydi.\n" + msg)
             print(msg)
             if token and chat_ids and not demo:
-                for cid in chat_ids:
-                    requests.post(
-                        f"https://api.telegram.org/bot{token}/sendMessage",
-                        json={"chat_id": cid, "text": msg, "parse_mode": "HTML"},
-                        timeout=15,
-                    )
+                LAST_DELIVERY = send_status_message(token, chat_ids, msg)
+                print(LAST_DELIVERY.summary())
+            if ctx.fatal and not demo:
+                STATE_FAILURE = ctx.fatal
             return []
 
         ind = compute_indicators(df)
@@ -1535,11 +1609,36 @@ def run_pipeline(
         top_results = select_diversified_top(
             evaluated, top_n=top_n, max_per_sector=2, sector_filter=sec_key, bear_market=bear_market
         )
-        total_value, total_risk = allocate_portfolio(top_results, capital, size_mult)
+        if ctx.journal is not None and not demo:
+            n_upd = pj.update_outcomes(ctx.journal, price_map)
+            print(f"Paper jurnal: {n_upd} ta virtual savdo yangilandi")
+            # Natijalar yangilangandan KEYIN mavjud virtual portfel qayta hisoblanadi.
+            ctx.exposure = pj.exposure_from_journal(ctx.journal)
+        total_value, total_risk = allocate_portfolio(
+            top_results, capital, size_mult, existing=ctx.exposure, reserve=pj.order_reserve
+        )
         extra_lines = []
+        if ctx.journal is not None and not demo:
+            spy_df = price_map.get("SPY")
+            signal_date = str(spy_df.index[-1].date()) if spy_df is not None and len(spy_df) else datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            counts = pj.record_scan(ctx.journal, signal_date, ctx.mode, market_code, top_results, evaluated, SCORING_MODE)
+            print(f"Paper jurnal yozuvi ({signal_date}): {counts}")
+            journal_saved = persist_journal(ctx)
+            if journal_saved:
+                pj.to_csv(ctx.journal, PAPER_JOURNAL_CSV)
+                extra_lines.append(pj.summary_line(ctx.journal))
+        if ctx.fatal and not demo:
+            block_new_orders(top_results, ctx.fatal)
+            total_value, total_risk = 0.0, 0.0
+            extra_lines.insert(0, f"⛔ <b>XATO: {html.escape(ctx.fatal)}.</b> Yangi signal berilmadi, ro'yxat faqat ma'lumot uchun.")
+        if ctx.exposure.source != "yo'q" and (ctx.exposure.value or ctx.exposure.tickers):
+            ev = "noma'lum" if not np.isfinite(ctx.exposure.value) else f"${ctx.exposure.value:,.0f}"
+            er = "noma'lum" if not np.isfinite(ctx.exposure.risk) else f"${ctx.exposure.risk:,.0f}"
+            extra_lines.append(f"📦 Mavjud ({ctx.exposure.source}): {len(ctx.exposure.tickers)} ta, {ev} pozitsiya, risk {er}")
+        extra_lines += ctx.warnings
         if top_results:
             extra_lines.append(
-                f"💼 Hammasini olsangiz: ~${total_value:,.0f} pozitsiya, jami risk ${total_risk:,.0f} "
+                f"💼 Jami band (xarajat zaxirasi bilan): ~${total_value:,.0f} pozitsiya, risk ${total_risk:,.0f} "
                 f"(limit {MAX_PORTFOLIO_RISK_PCT * size_mult * 100:.1f}%)"
             )
         if bear_market:
@@ -1565,6 +1664,17 @@ def run_pipeline(
         if extra_lines:
             market_line = market_line + "\n" + "\n".join(extra_lines)
 
+    mode_icon = "📝" if ctx.paper else "💵"
+    market_line = f"{mode_icon} <b>{html.escape(ctx.mode_note)}</b>\n" + market_line
+    if single and ctx.warnings:
+        market_line += "\n" + "\n".join(ctx.warnings)
+    # Yagona fail-closed darvozasi: har qanday yo'lda (umumiy skan, CHECK_TICKER) holat xatosi
+    # bo'lsa yangi signal/buyurtma 0 dona bo'ladi va xato aytiladi. Ball hisobiga tegmaydi.
+    if ctx.fatal and not demo:
+        block_new_orders(top_results, ctx.fatal)
+        if single:
+            market_line += f"\n⛔ <b>XATO: {html.escape(ctx.fatal)}.</b> Yangi signal berilmadi, tahlil faqat ma'lumot uchun."
+
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     if top_results and not demo:
         enrich_with_gemini_ai(top_results, gemini_key)
@@ -1586,16 +1696,19 @@ def run_pipeline(
 
     if demo and top_results:
         msgs = build_telegram_messages(
-            top_results, stock_count, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label, single
+            top_results, stock_count, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label, single,
+            paper=ctx.paper,
         )
         print(f"\n--- TELEGRAM NAMUNASI ({len(msgs)} qism) ---")
         print(msgs[0][:650])
 
+    journal_docs = [(PAPER_JOURNAL_CSV, "📒 Paper jurnal (barcha signallar va rad etilganlar)", "text/csv")] if journal_saved and not single else []
     if token and chat_ids and top_results and not demo:
-        send_telegram_report(
-            token, chat_ids, top_results, stock_count, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label, csv_path, single
+        LAST_DELIVERY = send_telegram_report(
+            token, chat_ids, top_results, stock_count, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label, csv_path, single,
+            paper=ctx.paper, extra_documents=journal_docs,
         )
-        print(f"Telegram hisobot {len(chat_ids)} ta chatga muvaffaqiyatli yuborildi!")
+        print(LAST_DELIVERY.summary())
     elif not demo and not (token and chat_ids):
         print("Eslatma: TELEGRAM_BOT_TOKEN yoki CHAT_ID kiritilmagan.")
     elif not demo and not top_results and not single:
@@ -1608,9 +1721,11 @@ def run_pipeline(
         )
         if stock_count == 0:
             status += "\n⚠️ Narx ma'lumotlari umuman yuklanmadi (Yahoo/yfinance xatosi). GitHub Actions logini tekshiring."
-        send_status_message(token, chat_ids, status)
-        print("Mos aksiya topilmadi, holat xabari yuborildi.")
+        LAST_DELIVERY = send_status_message(token, chat_ids, status, journal_docs)
+        print("Mos aksiya topilmadi, holat xabari: " + LAST_DELIVERY.summary())
 
+    if ctx.fatal and not demo:
+        STATE_FAILURE = ctx.fatal
     return top_results
 
 
@@ -1636,6 +1751,12 @@ def main() -> None:
         check_ticker=check_ticker or None,
         top_n=top_n,
     )
+    if STATE_FAILURE:
+        print(f"XATO: {STATE_FAILURE}")
+        sys.exit(1)
+    if LAST_DELIVERY is not None and not LAST_DELIVERY.ok:
+        # Natija hisoblangan, lekin hammaga yetib bormadi: Actions'da qizil ko'rinsin.
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -11,8 +11,12 @@ har 10 daqiqada bir marta ishga tushadi (.github/workflows/telegram_bot.yml):
 4. Ochiq savdolar narxini tekshiradi va Stopni nolga surish, Maqsad yoki
    Stop-Loss darajasiga yetganda bir martalik ogohlantirish yuboradi.
 
-Holat (portfel) bot_state/state.json faylida saqlanadi. Workflow bu papkani
-GitHub Actions keshi orqali bir ishga tushirishdan keyingisiga o'tkazadi.
+Holat (portfel) bot_state/state.enc faylida AES-256-GCM bilan shifrlangan holda
+saqlanadi (kalit: STATE_KEY GitHub Secret). Workflow bu papkani GitHub Actions
+keshi orqali bir ishga tushirishdan keyingisiga o'tkazadi. Eski ochiq
+bot_state/state.json birinchi ishga tushishda shifrlanadi va o'chiriladi.
+Kalit yo'q yoki holat buzilgan bo'lsa, bot hech narsani qayta ishlamaydi va
+holat ustidan yozmaydi (fail-closed).
 
 Buyruqlar: /portfel, /sotildi TICKER, /narx TICKER NARX, /yordam
 """
@@ -30,7 +34,12 @@ from typing import Dict, List, Optional
 
 import requests
 
-STATE_PATH = os.getenv("BOT_STATE_PATH", "bot_state/state.json")
+import paper_journal as pj
+import state_store
+import tg_send
+
+STATE_PATH = os.getenv("BOT_STATE_ENC_PATH", "bot_state/state.enc")
+LEGACY_STATE_PATH = os.getenv("BOT_STATE_PATH", "bot_state/state.json")
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
 }
@@ -53,23 +62,42 @@ def empty_state() -> Dict:
     return {"offset": 0, "positions": {}, "closed": []}
 
 
-def load_state(path: str = STATE_PATH) -> Dict:
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return empty_state()
+def load_state(key: bytes, path: Optional[str] = None, legacy_path: Optional[str] = None,
+               init: Optional[bool] = None, min_seq: Optional[int] = None) -> Dict:
+    """Shifrlangan holatni o'qiydi. Eski ochiq faylni tasdiqlangan holda migratsiya qiladi.
+
+    Fayl yo'q bo'lsa jim bo'sh holat qaytarilmaydi: aniq init (BOT_STATE_INIT=true) yoki
+    zaxiradan tiklash kerak. Holat sxemadan o'tmasa yoki eski nusxaga qaytgan bo'lsa StateError.
+    """
+    path = path or STATE_PATH
+    legacy_path = legacy_path or LEGACY_STATE_PATH
+    if init is None:
+        init = os.getenv("BOT_STATE_INIT", "").strip().lower() == "true"
+    if min_seq is None:
+        min_seq = state_store.min_seq_from_env("BOT_STATE_MIN_SEQ")
+
+    def validate_legacy(d: Dict) -> None:
+        base = empty_state()
+        base.update(d)
+        pj.validate_bot_state({k: v for k, v in base.items() if k != "updated_at"})
+
+    if state_store.migrate_plaintext(legacy_path, path, key, "bot", validate=validate_legacy):
+        print("Eski ochiq holat shifrlandi, tekshirildi va o'chirildi.")
+    data = state_store.load_or_init(path, key, "bot", init=init, min_seq=min_seq, empty=empty_state())
     base = empty_state()
     base.update(data)
+    pj.validate_bot_state(base)
     return base
 
 
-def save_state(state: Dict, path: str = STATE_PATH) -> None:
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = f"{path}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+def save_state(state: Dict, key: bytes, path: Optional[str] = None) -> Dict:
+    pj.validate_bot_state(state)
+    path = path or STATE_PATH
+    res = state_store.write(path, state, key, "bot")
+    state["seq"] = res["seq"]
+    with open(path + ".seq", "w", encoding="utf-8") as f:
+        f.write(str(res["seq"]))
+    return res
 
 
 def now_iso() -> str:
@@ -88,7 +116,7 @@ class Telegram:
             resp = requests.post(f"{self.base}/{method}", json=params, timeout=30)
             data = resp.json()
         except (requests.RequestException, ValueError) as e:
-            print(f"Telegram {method} xatosi: {e}")
+            print(f"Telegram {method} xatosi: {tg_send.redact(str(e))}")
             return None
         if not data.get("ok"):
             print(f"Telegram {method} javobi: {data.get('description')}")
@@ -277,10 +305,14 @@ def handle_callback(tg: Telegram, state: Dict, cq: Dict, allowed: set) -> None:
     tg.call("answerCallbackQuery", callback_query_id=cq.get("id"), text="Qabul qilindi")
 
     if not is_allowed(chat_id, user_id, allowed):
-        print(f"Ruxsatsiz foydalanuvchi: chat={chat_id} user={user_id}")
+        print(f"Ruxsatsiz foydalanuvchi: chat={tg_send.mask_chat(chat_id)} user={tg_send.mask_chat(user_id)}")
         return
 
     if data.startswith("buy:"):
+        if not pj.LIVE_ENABLED:
+            # PAPER qulfi: eski xabarlardagi «Olindi» tugmalari ham portfelga yozmaydi.
+            tg.send(chat_id, "📝 Bot hozir PAPER rejimda: «Olindi» tugmasi o'chirilgan, portfelga hech narsa yozilmadi.")
+            return
         info = parse_buy_callback(data)
         if not info:
             return
@@ -301,7 +333,7 @@ def handle_message(tg: Telegram, state: Dict, m: Dict, allowed: set) -> None:
     chat_id = m["chat"]["id"]
     user_id = (m.get("from") or {}).get("id")
     if not is_allowed(chat_id, user_id, allowed):
-        print(f"Ruxsatsiz foydalanuvchi: chat={chat_id} user={user_id}")
+        print(f"Ruxsatsiz foydalanuvchi: chat={tg_send.mask_chat(chat_id)} user={tg_send.mask_chat(user_id)}")
         return
 
     parts = text.split()
@@ -367,7 +399,7 @@ def process_updates(tg: Telegram, state: Dict, updates: List[Dict], allowed: set
             elif "message" in upd:
                 handle_message(tg, state, upd["message"], allowed)
         except Exception as e:  # noqa: BLE001 - bitta xato butun navbatni to'xtatmasin
-            print(f"Yangilanish {upd.get('update_id')} xatosi: {e}")
+            print(f"Yangilanish {upd.get('update_id')} xatosi: {tg_send.redact(str(e))}")
 
 
 def run(no_prices: bool = False) -> int:
@@ -375,9 +407,15 @@ def run(no_prices: bool = False) -> int:
     if not token:
         print("TELEGRAM_BOT_TOKEN kiritilmagan.")
         return 1
+    try:
+        key = state_store.load_key()
+        state = load_state(key)
+    except state_store.StateError as e:
+        # Fail-closed: yangilanishlarni olmaymiz (ular Telegram'da kutib turadi) va holatga tegmaymiz.
+        print(f"XATO: portfel holatini ochib bo'lmadi: {e}. Bot to'xtadi, holat o'zgartirilmadi.")
+        return 2
     tg = Telegram(token)
     allowed = allowed_chat_ids()
-    state = load_state()
 
     updates = tg.call(
         "getUpdates",
@@ -398,7 +436,11 @@ def run(no_prices: bool = False) -> int:
     # offset keyingi ishga tushirishda getUpdates ga beriladi va shu bilan
     # qayta ishlangan yangilanishlar Telegram'da tasdiqlanadi. Holat saqlanmay
     # qolsa, yangilanishlar qayta keladi (takroriy «olindi» e'tiborsiz qoldiriladi).
-    save_state(state)
+    try:
+        save_state(state, key)
+    except state_store.StateError as e:
+        print(f"XATO: holatni saqlab bo'lmadi: {e}. Eski holat o'zgarmadi.")
+        return 2
     print(f"Ochiq savdolar: {len(state['positions'])}")
     return 0
 
