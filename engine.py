@@ -77,13 +77,14 @@ class EngineConfig:
 
     @classmethod
     def from_env(cls, commission_env: str = "COMMISSION_PCT", slippage_env: str = "SLIPPAGE_PCT",
-                 commission_default: float = 0.1, slippage_default: float = 0.0) -> "EngineConfig":
+                 commission_default: float = 0.1, slippage_default: float = 0.05) -> "EngineConfig":
+        """Skaner, paper jurnal va backtest uchun bir xil standartlar (slippage 0.05% hammasida)."""
         mcr = _env_float("MAX_COST_RISK_PCT", 10.0)
         return cls(
             costs=Costs(
-                commission_pct=_env_float(commission_env, commission_default) / 100.0,
+                commission_pct=_env_float(commission_env, _env_float("COMMISSION_PCT", commission_default)) / 100.0,
                 min_commission=_env_float("MIN_COMMISSION_USD", 0.0),
-                slippage_pct=_env_float(slippage_env, slippage_default) / 100.0,
+                slippage_pct=_env_float(slippage_env, _env_float("SLIPPAGE_PCT", _env_float("PAPER_SLIPPAGE_PCT", slippage_default))) / 100.0,
             ),
             fractional=_env_bool("FRACTIONAL_SHARES", False),
             min_dollar_volume=_env_float("MIN_DOLLAR_VOLUME", 20_000_000.0),
@@ -140,8 +141,15 @@ def floor_shares(x: float, fractional: bool) -> float:
     return int(x)
 
 
+def fee_risk(entry: float, stop: float, shares: float, costs: Costs, slip_on_entry: bool = True) -> float:
+    """Stopda yopilganda xarajatlar ($): kirish va chiqish komissiyasi + slippage.
+    slip_on_entry=False: entry allaqachon slippage bilan (haqiqiy fill)."""
+    slip = ((entry if slip_on_entry else 0.0) + stop) * costs.slippage_pct * shares
+    return costs.commission(entry, shares) + costs.commission(stop, shares) + slip
+
+
 def size_position(entry: float, stop: float, risk_budget: float, cash_available: float,
-                  cfg: EngineConfig) -> Tuple[float, str]:
+                  cfg: EngineConfig, slip_on_entry: bool = True) -> Tuple[float, str]:
     """(dona, sabab). Dona: risk budjeti va naqd pulga sig'adigan eng katta son (xarajatlar bilan).
 
     Sabab bo'sh bo'lmasa, dona 0: savdo o'tkazib yuboriladi.
@@ -153,7 +161,7 @@ def size_position(entry: float, stop: float, risk_budget: float, cash_available:
         return 0, "risk darajalari noto'g'ri"
 
     def cost(n: float) -> float:
-        return c.commission(entry, n) + c.commission(stop, n) + n * (entry + stop) * c.slippage_pct
+        return fee_risk(entry, stop, n, c, slip_on_entry)
 
     def total_risk(n: float) -> float:
         return n * risk_ps + (cost(n) if cfg.risk_includes_costs else 0.0)
@@ -161,7 +169,8 @@ def size_position(entry: float, stop: float, risk_budget: float, cash_available:
     def cash_need(n: float) -> float:
         return n * entry + c.commission(entry, n)
 
-    pct_cost_ps = (entry + stop) * (c.commission_pct + c.slippage_pct) if cfg.risk_includes_costs else 0.0
+    pct_cost_ps = ((entry + stop) * c.commission_pct + ((entry if slip_on_entry else 0.0) + stop) * c.slippage_pct
+                   if cfg.risk_includes_costs else 0.0)
     if cfg.fractional:
         shares = floor_shares(min(risk_budget / (risk_ps + pct_cost_ps), cash_available / (entry * (1 + c.commission_pct))), True)
     else:  # // — eski hisob bilan bit-bit bir xil
@@ -210,13 +219,20 @@ class OpenTrade:
 
 
 def step_exit(t: OpenTrade, o: float, h: float, low: float, c: float, first_day: bool, max_hold: int,
-              last_bar: bool = False, target_on_entry_day: bool = False) -> Optional[Tuple[float, str]]:
+              last_bar: bool = False, target_on_entry_day: bool = False,
+              entry_at_open: bool = True) -> Optional[Tuple[float, str]]:
     """Bitta kunlik shamni qo'llaydi. Chiqish bo'lsa (narx, sabab), aks holda None.
 
     Qat'iy tartib (konservativ): ochilishda gap stop -> sham ichida stop -> ochilishda gap maqsad ->
     sham ichida maqsad -> breakeven (faqat keyingi shamdan amal qiladi) -> muddat (yopilishda).
     Kirish kuni: ochilish = kirish, shuning uchun gap tekshirilmaydi; maqsad standart bo'yicha
     keyingi kundan (target_on_entry_day=True — eski historical_v5 xatti-harakati).
+
+    Kirish kunidagi xronologiya (sham ichida tartib noma'lum, shuning uchun eng yomoni olinadi):
+    - market (ochilishda kirish): kunning pasti kirishdan KEYIN bo'lgan deb hisoblanadi -> stop shu kuni.
+    - limit (kun ichida bajarilgan, entry_at_open=False): pasti fill'dan keyin deb hisoblanadi (stop shu
+      kuni), lekin kun yuqorisi fill'dan OLDIN bo'lgan bo'lishi mumkin -> breakeven shu kuni ko'tarilmaydi,
+      maqsad ham olinmaydi.
     """
     if not first_day and o <= t.active_stop:
         return o, "stop (gap)"
@@ -226,7 +242,7 @@ def step_exit(t: OpenTrade, o: float, h: float, low: float, c: float, first_day:
         return o, "maqsad (gap)"
     if (not first_day or target_on_entry_day) and h >= t.target:
         return t.target, "maqsad"
-    if h >= t.be_trigger:
+    if h >= t.be_trigger and (not first_day or entry_at_open):
         t.active_stop = max(t.active_stop, t.entry)
     t.held += 1
     if t.held >= max_hold or last_bar:

@@ -135,6 +135,9 @@ Shuning uchun aksiya Telegram'dan hech narsa o'qimaydi va webhookka tegmaydi: `g
   Shifrlangan holatda kuzatilayotgan pozitsiya bo'lsa, yopilgan 5 daqiqalik shamlar bo'yicha 🛡 / 🎯 / 🛑
   darajalarga yetganda bir martalik xabar yuboradi. Bu broker ijrosi emas va kechikishi mumkin.
 - Holat yo'q va `init_state` so'ralmagan bo'lsa, bot hech narsa yaratmaydi va yashil tugaydi.
+- **Amalda:** kiruvchi tugmalar yo'qligi sababli bot holatiga yangi pozitsiya qo'shilmaydi, shuning uchun narx
+  ogohlantirishlari o'z-o'zidan ishlamaydi. Kutiladigan xabarlar faqat skaner hisobotlari. Paper savdolar
+  alohida, shifrlangan paper jurnalda kuzatiladi (CSV hisobot bilan keladi).
 - Portfel holati GitHub Actions keshida **shifrlangan** holda saqlanadi (AES-256-GCM, `bot_state/state.enc`).
   Public repoda kesh begonalarga ko'rinishi mumkin, shuning uchun ochiq matn keshga tushmaydi. Eski ochiq
   `state.json` birinchi ishga tushishda shifrlanadi, eski ochiq keshlar o'chiriladi. Oxirgi 5 nusxa zaxira sifatida qoladi.

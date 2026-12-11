@@ -268,6 +268,7 @@ class Position:
     risk_ps: float
     active_stop: float = 0.0
     days_held: int = 0
+    fee_risk: float = 0.0  # stopda yopilganda xarajat ($); risk_includes_costs=False bo'lsa 0
 
 
 @dataclass
@@ -303,7 +304,8 @@ class Result:
 
 
 def _open_risk(positions: List[Position]) -> float:
-    return sum(max(p.entry - p.active_stop, 0.0) * p.shares for p in positions)
+    """Ochiq risk: narx farqi + (risk xarajatlar bilan hisoblansa) stopdagi xarajatlar."""
+    return sum(max(p.entry - p.active_stop, 0.0) * p.shares + p.fee_risk for p in positions)
 
 
 def simulate(panel: Panel, p: Params) -> Result:
@@ -325,12 +327,14 @@ def simulate(panel: Panel, p: Params) -> Result:
         fees = costs.round_trip(pos.entry, price, pos.shares)
         pnl = (price - pos.entry) * pos.shares - fees
         cash += price * pos.shares - costs.commission(price, pos.shares)
+        # R: rejalashtirilgan to'liq risk (narx farqi + xarajatlar, agar hajmda hisoblangan bo'lsa).
+        planned = pos.risk_ps * pos.shares + pos.fee_risk
         trades.append(
             Trade(pos.ticker, dates[pos.entry_idx], dates[i], pos.entry, price, pos.shares, pnl,
-                  pnl / (pos.risk_ps * pos.shares) if pos.shares else 0.0, reason)
+                  pnl / planned if pos.shares else 0.0, reason)
         )
 
-    def open_pos(j: int, raw_price: float, atr: float, i: int, risk_budget: float) -> bool:
+    def open_pos(j: int, raw_price: float, atr: float, i: int, risk_budget: float, at_open: bool = True) -> bool:
         nonlocal cash
         price = costs.buy_price(raw_price)
         stop = raw_price - p.stop_atr * atr
@@ -340,18 +344,23 @@ def simulate(panel: Panel, p: Params) -> Result:
             for pos in positions
         )
         port_risk_left = equity_now * p.max_portfolio_risk_pct * panel.regime_mult[i - 1] - _open_risk(positions)
-        shares, why = engine.size_position(price, price - risk_ps, min(risk_budget, max(port_risk_left, 0.0)), cash, cfg)
+        # price allaqachon slippage bilan (haqiqiy fill) -> slip_on_entry=False.
+        shares, why = engine.size_position(price, price - risk_ps, min(risk_budget, max(port_risk_left, 0.0)), cash, cfg,
+                                           slip_on_entry=False)
         if shares <= 0:
             if why and "xarajat" in why:
                 skipped["xarajat/risk"] = skipped.get("xarajat/risk", 0) + 1
             return False
         cash -= price * shares + costs.commission(price, shares)
         pos = Position(j, panel.tickers[j], price, shares, stop, raw_price + p.be_atr * atr,
-                       raw_price + p.target_atr * atr, i, risk_ps, active_stop=stop)
+                       raw_price + p.target_atr * atr, i, risk_ps, active_stop=stop,
+                       fee_risk=engine.fee_risk(price, price - risk_ps, shares, costs, slip_on_entry=False)
+                       if p.risk_includes_costs else 0.0)
         if p.entry_day_check:
             t = engine.OpenTrade(pos.entry, pos.stop, pos.target, pos.be_trigger, pos.active_stop, 0)
             ex = engine.step_exit(t, panel.open[i, j], panel.high[i, j], panel.low[i, j], panel.close[i, j],
-                                  first_day=True, max_hold=p.max_hold_days, last_bar=i == n - 1)
+                                  first_day=True, max_hold=p.max_hold_days, last_bar=i == n - 1,
+                                  entry_at_open=at_open)
             pos.active_stop, pos.days_held = t.active_stop, t.held
             if ex is not None:
                 close_pos(pos, ex[0], i, ex[1] + (" (kirish kuni)" if ex[1] in ("stop", "breakeven") else ""))
@@ -383,7 +392,9 @@ def simulate(panel: Panel, p: Params) -> Result:
             for od in pending:
                 fill = engine.limit_fill(od.limit, panel.open[i, od.j], panel.low[i, od.j])
                 if fill is not None:
-                    open_pos(od.j, fill, od.atr, i, od.shares_budget_risk)
+                    o_i = panel.open[i, od.j]
+                    open_pos(od.j, fill, od.atr, i, od.shares_budget_risk,
+                             at_open=not math.isnan(o_i) and o_i <= od.limit)
                 elif i - od.created_idx < p.limit_valid_days:
                     keep.append(od)
             pending = keep

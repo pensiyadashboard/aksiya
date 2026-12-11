@@ -310,3 +310,128 @@ def test_paper_fractional_validation(monkeypatch):
         pj.validate_entry(e)
     monkeypatch.setattr(pj, "FRACTIONAL", True)
     pj.validate_entry(e)
+
+
+# ================================================================ ChatGPT PR #10 review tuzatishlari
+# (1) Kirish kunidagi xronologiya: limit kun ichida bajarilsa, kun yuqorisi fill'dan oldin bo'lishi mumkin.
+def test_limit_entry_day_no_breakeven_market_yes():
+    t_lim = _t()
+    assert engine.step_exit(t_lim, 103, 106, 99.5, 101, first_day=True, max_hold=15, entry_at_open=False) is None
+    assert t_lim.active_stop == 95.0  # breakeven ko'tarilmadi
+    t_mkt = _t()
+    assert engine.step_exit(t_mkt, 100, 106, 99.5, 101, first_day=True, max_hold=15, entry_at_open=True) is None
+    assert t_mkt.active_stop == 100.0
+
+
+def test_limit_entry_day_low_after_fill_is_stop():
+    # Eng yomon tartib: fill'dan keyin past stopga tegdi deb olinadi.
+    assert engine.step_exit(_t(), 103, 104, 94, 96, first_day=True, max_hold=15, entry_at_open=False) == (95.0, "stop")
+
+
+def test_backtest_limit_fill_day_chronology():
+    # Signal kuni narx EMA dan uzoq -> limit; keyingi kun ochilish limitdan yuqori, kun ichida limitga tushadi,
+    # yuqori breakeven darajasidan oshgan (lekin fill'dan oldin bo'lishi mumkin). Keyingi kun kirishga qaytadi.
+    n_warm = 3
+    rows = [(110, 110.5, 109.5, 110)] * n_warm + [(110, 110.5, 109.5, 110), (111, 116, 108, 112), (110, 111, 109, 110)]
+    dates = pd.bdate_range("2026-01-01", periods=len(rows))
+    arr = np.array(rows, float)
+    col = lambda k: arr[:, k:k + 1]  # noqa: E731
+    z = lambda v: np.full((len(rows), 1), v)  # noqa: E731
+    panel = bt.Panel(dates, ["A"], col(0), col(1), col(2), col(3), z(10 / 3), z(100.0), z(99.0), z(99.0), z(99.0),
+                     np.zeros((len(rows), 1)), np.zeros((len(rows), 1), bool), np.ones(len(rows)),
+                     np.zeros(len(rows), bool), np.full(len(rows), 100.0))
+    panel.eligible[n_warm - 1, 0] = True
+    p = bt.Params(min_score=0, warmup_days=1, signal_weekdays=(dates[n_warm].weekday(),), commission_pct=0.0)
+    res = bt.simulate(panel, p)
+    tr = res.trades[0]
+    limit = min(110.0, max(100.0 * 1.015, 110 - 0.15 * 10 / 3))
+    assert tr.entry == pytest.approx(limit)
+    # Kirish kuni yuqori 116 breakeven darajasidan (114.5) oshgan, lekin limit kun ichida bajarilgani uchun
+    # hisobga olinmadi; keyingi kun past 109 < kirish: breakeven ko'tarilganda shu yerda chiqardi.
+    assert tr.reason != "breakeven"
+
+
+# (3) Savdo pnl = naqd o'zgarishi (minimal komissiya va slippage bilan)
+def test_backtest_pnl_equals_cash_change(demo_panel):
+    from dataclasses import replace
+    p = replace(bt.Params(scoring="v1", min_score=60), min_commission=3.0, slippage_pct=0.0005,
+                risk_includes_costs=True, max_cost_risk=0.10)
+    r = bt.simulate(demo_panel, p)
+    assert r.trades
+    # Oxirgi kunda hamma pozitsiya yopiladi -> yakuniy kapital = boshlang'ich + barcha pnl.
+    assert r.equity.iloc[-1] == pytest.approx(p.capital + sum(t.pnl for t in r.trades), abs=1e-6)
+
+
+# (5) Ochiq risk xarajatlarni ham o'z ichiga oladi
+def test_open_risk_includes_fees():
+    pos = bt.Position(0, "A", 100.0, 10, 95.0, 105.0, 110.0, 0, 5.0, active_stop=95.0, fee_risk=2.5)
+    assert bt._open_risk([pos]) == pytest.approx(52.5)
+    pos.active_stop = 100.0
+    assert bt._open_risk([pos]) == pytest.approx(2.5)
+
+
+def test_backtest_portfolio_risk_cap_with_fees(demo_panel):
+    from dataclasses import replace
+    p = replace(bt.Params(scoring="v1", min_score=60), min_commission=5.0, risk_includes_costs=True)
+    r = bt.simulate(demo_panel, p)
+    # R manfiy chegarasi: stopda yopilgan savdo taxminan -1R (xarajatlar rejalashtirilgan riskda).
+    stops = [t.r_multiple for t in r.trades if t.reason == "stop"]
+    assert stops and min(stops) > -1.05
+
+
+# (4) Paper bajarilishi: minimal komissiya bilan haqiqiy risk/naqd zaxiradan oshmaydi
+def test_paper_fill_respects_reserve_with_min_commission(monkeypatch):
+    monkeypatch.setattr(pj, "SLIPPAGE_PCT", 0.0005)
+    monkeypatch.setattr(pj, "COMMISSION_PCT", 0.001)
+    monkeypatch.setattr(pj, "MIN_COMMISSION_USD", 5.0)
+    cash_ps, risk_ps = pj.order_reserve(100.0, 95.0, "market")
+    e = {"signal_date": "2026-01-02", "ticker": "A", "status": "pending", "order": "market", "close": 100.0,
+         "entry": 100.0, "stop": 95.0, "breakeven": 105.0, "target": 110.0, "shares": 20,
+         "reserved_cash": cash_ps * 20, "reserved_risk": risk_ps * 20}
+    df = pd.DataFrame([[102.6, 103, 101, 102]], columns=["Open", "High", "Low", "Close"],
+                      index=pd.bdate_range("2026-01-05", periods=1))
+    pj.update_outcomes({"version": 1, "entries": [e]}, {"A": df})
+    n, fill, c = e["shares"], e["fill"], pj.costs()
+    assert e["status"] == "open" and n < 20
+    assert n * (fill - 95.0) + engine.fee_risk(fill, 95.0, n, c, slip_on_entry=False) <= e["reserved_risk"] + 1e-6
+    assert n * fill + c.commission(fill, n) <= e["reserved_cash"] + 1e-6
+
+
+def test_paper_fill_does_not_cherry_pick_on_cost_risk(monkeypatch):
+    # Ochilish stopga yaqin gap: xarajat/risk katta, lekin bajarilishda bekor qilinmaydi (tanlov xatosi bo'lmasin).
+    monkeypatch.setattr(pj, "SLIPPAGE_PCT", 0.0)
+    monkeypatch.setattr(pj, "COMMISSION_PCT", 0.001)
+    monkeypatch.setattr(pj, "MIN_COMMISSION_USD", 0.0)
+    e = {"signal_date": "2026-01-02", "ticker": "A", "status": "pending", "order": "market", "close": 100.0,
+         "entry": 100.0, "stop": 95.0, "breakeven": 105.0, "target": 110.0, "shares": 10,
+         "reserved_cash": 1e5, "reserved_risk": 1e5}
+    df = pd.DataFrame([[95.3, 96, 94, 95]], columns=["Open", "High", "Low", "Close"],
+                      index=pd.bdate_range("2026-01-05", periods=1))
+    pj.update_outcomes({"version": 1, "entries": [e]}, {"A": df})
+    assert e["status"] == "closed" and e["exit_reason"] == "stop (kirish kuni)"
+
+
+# (6) Slippage hamma joyda bir xil standart
+def test_slippage_parity_defaults(monkeypatch):
+    for k in ("SLIPPAGE_PCT", "PAPER_SLIPPAGE_PCT", "BT_SLIPPAGE_PCT", "COMMISSION_PCT", "BT_COMMISSION_PCT"):
+        monkeypatch.delenv(k, raising=False)
+    a = engine.EngineConfig.from_env()
+    b = engine.EngineConfig.from_env(commission_env="BT_COMMISSION_PCT", slippage_env="BT_SLIPPAGE_PCT")
+    assert a.costs == b.costs and a.costs.slippage_pct == pytest.approx(pj.SLIPPAGE_PCT)
+    monkeypatch.setenv("SLIPPAGE_PCT", "0.1")
+    assert engine.EngineConfig.from_env(slippage_env="BT_SLIPPAGE_PCT").costs.slippage_pct == pytest.approx(0.001)
+
+
+# (2) "Tarix" farqi aniq: faqat kirish kunidagi maqsad
+@pytest.mark.parametrize("bars", BARS)
+def test_historical_flag_only_differs_on_entry_day_target(bars):
+    a, b = _t(), _t()
+    for k, (o, h, l, c) in enumerate(bars):
+        ea = engine.step_exit(a, o, h, l, c, k == 0, 15)
+        eb = engine.step_exit(b, o, h, l, c, k == 0, 15, target_on_entry_day=True)
+        if k == 0 and h >= 110 and l > 95:
+            assert eb == (110, "maqsad")
+            break
+        assert ea == eb
+        if ea:
+            break

@@ -332,6 +332,15 @@ def costs() -> "engine.Costs":
     return engine.Costs(COMMISSION_PCT, MIN_COMMISSION_USD, SLIPPAGE_PCT)
 
 
+def fill_cfg() -> "engine.EngineConfig":
+    """Paper bajarilishida hajm: haqiqiy risk/naqd (minimal komissiya bilan) zaxiradan oshmaydi.
+
+    Xarajat/risk chegarasi faqat signal paytida (skaner hajmida) qo'llanadi, bajarilishda EMAS:
+    ochilish stopga yaqin gap bo'lganda savdoni bekor qilish yomon savdolarni tanlab tashlab,
+    natijani sun'iy yaxshilaydi (tanlov xatosi)."""
+    return engine.EngineConfig(costs=costs(), fractional=FRACTIONAL, max_cost_risk=None, risk_includes_costs=True)
+
+
 def _close(e: Dict, price: float, when, reason: str) -> None:
     import pandas as pd
     COSTS = costs()
@@ -395,12 +404,11 @@ def update_outcomes(journal: Dict, price_map: Dict[str, pd.DataFrame]) -> int:
                     e.update(status="cancelled", exit_reason="ochilish stopdan past (gap)")
                     break
                 # Haqiqiy narx zaxiradan oshsa, dona soni zaxiraga sig'adigan qilib kamaytiriladi.
-                cash_ps = fill * (1 + COMMISSION_PCT)
-                risk_ps = max(fill - e["stop"], 0.01) + (fill + e["stop"]) * COMMISSION_PCT + e["stop"] * SLIPPAGE_PCT
-                if FRACTIONAL:
-                    fit = engine.floor_shares(min(e["shares"], e["reserved_cash"] / cash_ps, e["reserved_risk"] / risk_ps), True)
-                else:
-                    fit = min(e["shares"], int(e["reserved_cash"] // cash_ps), int(e["reserved_risk"] // risk_ps))
+                # Umumiy dvigatel: minimal komissiya ham hisobga olinadi, haqiqiy risk/naqd zaxiradan oshmaydi.
+                at_open = e["order"] == "market" or o <= e["entry"]
+                fit, why = engine.size_position(fill, e["stop"], e["reserved_risk"], e["reserved_cash"], fill_cfg(),
+                                                slip_on_entry=False)
+                fit = min(e["shares"], fit)
                 if fit <= 0:
                     e.update(status="cancelled", exit_reason="gap: narx zaxiradan oshdi")
                     break
@@ -413,7 +421,8 @@ def update_outcomes(journal: Dict, price_map: Dict[str, pd.DataFrame]) -> int:
                 first_day = False
             # Umumiy chiqish qoidalari (backtest bilan bir xil): engine.step_exit.
             t = engine.OpenTrade(e["fill"], e["stop"], e["target"], e["breakeven"], e["active_stop"], e.get("held", 0))
-            ex = engine.step_exit(t, o, h, l, c, first_day=first_day, max_hold=MAX_HOLD_DAYS)
+            ex = engine.step_exit(t, o, h, l, c, first_day=first_day, max_hold=MAX_HOLD_DAYS,
+                                  entry_at_open=at_open if first_day else True)
             e["active_stop"], e["held"] = t.active_stop, t.held
             if ex is not None:
                 reason = "stop (kirish kuni)" if first_day and ex[1] in ("stop", "breakeven") else ex[1]
