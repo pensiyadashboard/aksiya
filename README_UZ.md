@@ -156,6 +156,16 @@ Hozircha skaner standart bo'yicha **PAPER** rejimida ishlaydi: Telegram'dagi ro'
   kapital/risk limitidan ayriladi;
 - jurnal shifrlangan holda keshda saqlanadi, CSV nusxasi Telegram'ga yuboriladi.
 
-LIVE rejim faqat repo o'zgaruvchisi `TRADING_MODE=live` bo'lsa **va** bot portfel holati mavjud, ochiladigan va
-yangi (3 soatdan eski emas) bo'lsa ishlaydi. Aks holda skaner avtomatik PAPER rejimga o'tadi va sababini yozadi.
+LIVE rejim 4-bosqich (qabul mezoni + kamida 3 oylik paper natija) egasi tomonidan tasdiqlanmaguncha **kodda
+qulflangan**: `TRADING_MODE=live` ham PAPER bo'lib qoladi, eski «Olindi» tugmalari portfelga yozmaydi.
+
+### Birinchi ishga tushirish va tiklash
+- Holat yoki jurnal fayli yo'qligi hech qachon jim "bo'sh portfel" deb hisoblanmaydi.
+- **Birinchi marta** (hech qanday holat va zaxira yo'q): Actions → "Telegram Bot" → Run workflow → `init_state: true`;
+  Actions → "10-15 Kunlik Swing Skriner" → Run workflow → `init_journal: true`. Eski ochiq `state.json` keshi bo'lsa,
+  bot uni o'zi shifrlaydi (init kerak emas).
+- Mazmun o'zgargan har safar shifrlangan zaxira artifact sifatida 90 kun saqlanadi (`bot-state-backup-*`,
+  `paper-journal-backup-*`). Kesh yo'qolsa yoki eski nusxaga qaytsa (seq kichik), bot/skaner to'xtaydi va xato beradi.
+  Tiklash: Run workflow → `recover_from_backup: true` (bot) yoki `recover_journal: true` (skaner).
+- Kalit yo'q, jurnal buzilgan yoki saqlanmasa: yangi signal berilmaydi (0 dona), Telegram'da xato aytiladi, run qizil.
 - Diqqat: shu bot tokeni boshqa joyda webhook yoki boshqa bot dasturi bilan ishlatilmasligi kerak.
