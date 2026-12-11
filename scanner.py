@@ -697,9 +697,10 @@ def enrich_with_gemini_ai(top_results: List[CandidateResult], api_key: str) -> N
         + json.dumps(context_items, ensure_ascii=False)
     )
     try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         resp = requests.post(
             url,
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
             json={
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
