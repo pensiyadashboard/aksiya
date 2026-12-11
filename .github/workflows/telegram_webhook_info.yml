@@ -1,0 +1,102 @@
+# Faqat o'qish uchun diagnostika: Telegram getWebhookInfo.
+# getUpdates, setWebhook, deleteWebhook CHAQIRILMAYDI. Token, to'liq URL, yo'l, query
+# va xom API javobi logga yozilmaydi (repo ochiq). Faqat tozalangan maydonlar chiqadi.
+name: Telegram webhook diagnostikasi (faqat o'qish)
+
+on:
+  push:
+    branches: [claude/project-thread-2ch1h9]
+    paths: [.github/workflows/telegram_webhook_info.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telegram-webhook-info
+  cancel-in-progress: false
+
+jobs:
+  info:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: getWebhookInfo (tozalangan)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        shell: python
+        run: |
+          import json, os, re, urllib.request, urllib.error
+          from datetime import datetime, timezone
+          from urllib.parse import urlsplit
+
+          tok = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          if not tok:
+              print("token_set=false"); raise SystemExit(1)
+          print("token_set=true")
+          req = urllib.request.Request(f"https://api.telegram.org/bot{tok}/getWebhookInfo", method="GET")
+          status, data = None, None
+          try:
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  status, data = r.status, json.loads(r.read().decode("utf-8"))
+          except urllib.error.HTTPError as e:
+              status = e.code
+          except Exception as e:  # tarmoq xatosi: faqat turi
+              print(f"request_error={type(e).__name__}"); raise SystemExit(1)
+          print(f"http_status={status}")
+          if not isinstance(data, dict) or not data.get("ok"):
+              print("api_ok=false"); raise SystemExit(1)
+          res = data.get("result") or {}
+          url = str(res.get("url") or "")
+          print(f"webhook_configured={bool(url)}")
+          if url:
+              p = urlsplit(url)
+              host = (p.hostname or "").lower()
+              cats = {
+                  "vercel.app": "Vercel", "netlify.app": "Netlify", "workers.dev": "Cloudflare Workers",
+                  "pages.dev": "Cloudflare Pages", "herokuapp.com": "Heroku", "onrender.com": "Render",
+                  "railway.app": "Railway", "up.railway.app": "Railway", "fly.dev": "Fly.io",
+                  "pythonanywhere.com": "PythonAnywhere", "glitch.me": "Glitch", "repl.co": "Replit",
+                  "replit.dev": "Replit", "replit.app": "Replit", "script.google.com": "Google Apps Script",
+                  "cloudfunctions.net": "Google Cloud Functions", "run.app": "Google Cloud Run",
+                  "appspot.com": "Google App Engine", "amazonaws.com": "AWS", "on.aws": "AWS Lambda URL",
+                  "azurewebsites.net": "Azure", "deno.dev": "Deno Deploy", "ngrok.io": "ngrok",
+                  "ngrok-free.app": "ngrok", "ngrok.app": "ngrok", "supabase.co": "Supabase",
+                  "firebaseapp.com": "Firebase", "web.app": "Firebase", "koyeb.app": "Koyeb",
+                  "make.com": "Make", "hook.eu1.make.com": "Make", "hook.us1.make.com": "Make",
+                  "zapier.com": "Zapier", "n8n.cloud": "n8n", "pipedream.net": "Pipedream",
+              }
+              cat = next((v for k, v in cats.items() if host == k or host.endswith("." + k)), None)
+              if cat is None:
+                  cat = "IP manzil" if re.fullmatch(r"[0-9.]+|\[?[0-9a-f:]+\]?", host) else "boshqa/shaxsiy domen"
+              print(f"host_category={cat}")
+              print(f"scheme={p.scheme} has_path={bool(p.path.strip('/'))} has_query={bool(p.query)}")
+          print(f"pending_update_count={res.get('pending_update_count')}")
+          print(f"has_custom_certificate={res.get('has_custom_certificate')}")
+          print(f"max_connections={res.get('max_connections')}")
+          au = res.get("allowed_updates")
+          print(f"allowed_updates={','.join(map(str, au)) if isinstance(au, list) else 'standart (hammasi, chat_member*dan tashqari)'}")
+          now = datetime.now(timezone.utc)
+          for k in ("last_error_date", "last_synchronization_error_date"):
+              v = res.get(k)
+              if isinstance(v, int):
+                  dt = datetime.fromtimestamp(v, timezone.utc)
+                  print(f"{k}={dt:%Y-%m-%d %H:%M} UTC ({(now - dt).total_seconds() / 3600:.1f} soat oldin)")
+              else:
+                  print(f"{k}=yo'q")
+          msg = str(res.get("last_error_message") or "")
+          if msg:
+              m = re.search(r"\b([1-5]\d\d)\b", msg)
+              low = msg.lower()
+              if m:
+                  cat = f"HTTP {m.group(1)[0]}xx"
+              elif "timeout" in low or "timed out" in low:
+                  cat = "timeout"
+              elif "ssl" in low or "certificate" in low:
+                  cat = "SSL/sertifikat"
+              elif "refused" in low or "connect" in low or "resolve" in low:
+                  cat = "ulanish/DNS"
+              else:
+                  cat = "boshqa"
+              print(f"last_error_category={cat}")
+          else:
+              print("last_error_category=yo'q")
