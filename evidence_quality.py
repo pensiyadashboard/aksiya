@@ -24,8 +24,8 @@ class EvidenceAssessment:
     has_market_data: bool
 
     @property
-    def qualified(self) -> bool:
-        """Data completeness only; never implies BUY or expected return."""
+    def data_complete(self) -> bool:
+        """Input completeness only; never implies BUY or expected return."""
         return self.tier == "DATA_COMPLETE"
 
 
@@ -57,7 +57,8 @@ def assess_evidence(candidate: Any, *, asof: Optional[date] = None,
                     min_fund_coverage: float = 75.0,
                     min_history_trades: int = 15,
                     market_data_ok: bool = True,
-                    universe_complete: bool = True) -> EvidenceAssessment:
+                    universe_complete: bool = True,
+                    scoring_mode: str = "v5") -> EvidenceAssessment:
     """Missing inputs are always unknown, never treated as favorable.
 
     Calendar days are an approximation, not an exchange-session calendar.
@@ -107,13 +108,15 @@ def assess_evidence(candidate: Any, *, asof: Optional[date] = None,
         reasons.append("Bozor maʼlumotlari yetarli emas")
     if not universe_complete:
         reasons.append("Indeks tarkibi roʻyxati toʻliq emas")
+    if scoring_mode != "v5":
+        reasons.append("Maʼlumot sifati tekshiruvi faqat v5 rejimi uchun mavjud")
 
     # Never use the in-sample history as a gate for data completeness.
     # It is exposed separately in has_historical_support for diagnosis only.
-    complete = current and fund and news and market and universe_complete
+    complete = current and fund and news and market and universe_complete and scoring_mode == "v5"
     if complete:
         tier = "DATA_COMPLETE"
-    elif not current or not fund or not market or not universe_complete or not news:
+    elif not current or not fund or not market or not universe_complete or not news or scoring_mode != "v5":
         tier = "INSUFFICIENT"
     else:
         tier = "RESEARCH_ONLY"
