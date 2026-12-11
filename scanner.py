@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import html
 import io
+import json
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -124,6 +125,7 @@ class CandidateResult:
     bt_trades: int = 0
     quality_tier: str = "SARA"
     tradingview_url: str = ""
+    ai_summary: str = ""
 
 
 def _extract_wiki_tickers(url: str, min_rows: int) -> Dict[str, str]:
@@ -634,6 +636,98 @@ def build_candidate(
     )
 
 
+
+def _extract_yf_news_titles(tk, limit: int = 3) -> List[str]:
+    titles: List[str] = []
+    try:
+        raw_news = getattr(tk, "news", None) or []
+        for item in raw_news[:limit]:
+            if isinstance(item, dict):
+                title = item.get("title") or (item.get("content") or {}).get("title") or ""
+                if title:
+                    titles.append(str(title).strip())
+    except Exception:
+        pass
+    return titles
+
+
+def enrich_with_gemini_ai(top_results: List[CandidateResult], api_key: str) -> None:
+    if not top_results:
+        return
+    import yfinance as yf
+
+    context_items = []
+    for r in top_results:
+        titles: List[str] = []
+        target_price = None
+        rec_key = ""
+        try:
+            tk = yf.Ticker(r.ticker)
+            titles = _extract_yf_news_titles(tk, limit=3)
+            info = tk.info or {}
+            target_price = info.get("targetMeanPrice")
+            rec_key = str(info.get("recommendationKey") or "").strip()
+        except Exception:
+            pass
+
+        context_items.append({
+            "ticker": r.ticker,
+            "price": r.close,
+            "rs_vs_spy_pct": r.rs_vs_spy_pct,
+            "pe": r.pe_ratio,
+            "rev_growth_pct": r.rev_growth_pct,
+            "earnings": r.earnings_15d,
+            "analyst_target": target_price,
+            "analyst_rating": rec_key,
+            "news": titles,
+        })
+        if not api_key and target_price:
+            diff_pct = ((float(target_price) - r.close) / r.close) * 100.0
+            r.ai_summary = f"Tahlilchilar o'rtacha maqsadi: ${float(target_price):.2f} ({diff_pct:+.1f}%)"
+
+    if not api_key:
+        return
+
+    prompt = (
+        "Sen AQSh aksiyalari bo'yicha 10-15 kunlik swing-treyding tahlilchisisan. "
+        "Quyidagi aksiyalar uchun so'nggi yangiliklar, tahlilchilar maqsadi va moliyaviy ko'rsatkichlarni ko'rib chiq. "
+        "Har bir tiker uchun o'zbek tilida (lotin yozuvida) JUDA QISQA 1-2 gapli xulosa yoz: "
+        "yangilik foni ijobiy/betaraf/xavflimi va prognoz qanday. "
+        "Faqat JSON formatda qaytar: {\"TICKER\": \"qisqa xulosa\"}.\n\n"
+        + json.dumps(context_items, ensure_ascii=False)
+    )
+    try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+        resp = requests.post(
+            url,
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+            },
+            timeout=25,
+        )
+        if not resp.ok:
+            print(f"Gemini AI ogohlantirish ({resp.status_code}): {resp.text[:160]}")
+            return
+        data = resp.json()
+        raw_text = (
+            data.get("candidates", [{}])[0]
+            .get("content", {})
+            .get("parts", [{}])[0]
+            .get("text", "")
+            .strip()
+        )
+        if raw_text:
+            parsed = json.loads(raw_text)
+            if isinstance(parsed, dict):
+                for r in top_results:
+                    val = parsed.get(r.ticker)
+                    if val:
+                        r.ai_summary = str(val).strip()[:220]
+    except Exception as e:
+        print(f"Gemini AI xatosi (e'tiborsiz qoldirildi): {e}")
+
+
 def build_telegram_messages(
     top_results: List[CandidateResult],
     total_scanned: int,
@@ -698,7 +792,8 @@ def build_telegram_messages(
             f"📦 Hajm: <b>{r.shares} dona</b> (~${r.position_value:,.0f})\n"
             f"📊 P/E: {pe_s} · Daromad: {rev_s} · Bozordan kuchi: {rs_s}\n"
             f"📈 Tarix: <b>{r.bt_win_rate:.0f}%</b> (PF {r.bt_profit_factor:.2f}, {r.bt_trades} savdo) · Hisobot: {safe_earn}\n"
-            f"🔗 <a href=\"{tv_url}\">Grafik ↗</a> · <a href=\"{yf_url}\">Yahoo ↗</a>"
+            + (f"🤖 <i>AI tahlil:</i> {html.escape(r.ai_summary)}\n" if r.ai_summary else "")
+            + f"🔗 <a href=\"{tv_url}\">Grafik ↗</a> · <a href=\"{yf_url}\">Yahoo ↗</a>"
         )
 
     footer = (
@@ -937,6 +1032,10 @@ def run_pipeline(
             )
 
         top_results = select_diversified_top(evaluated, top_n=top_n, max_per_sector=2, sector_filter=sec_key)
+
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if top_results and not demo:
+        enrich_with_gemini_ai(top_results, gemini_key)
 
     csv_path = "swing_top10_natija.csv"
     if top_results and not single:
