@@ -1,0 +1,26 @@
+name: V5 market comparison
+on:
+  push:
+    branches: [v5-analysis-upgrade]
+    paths: ['backtest.py', '.github/workflows/v5-market-backtest.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python backtest.py --demo --compare --scoring v5 --out demo_results
+      - run: python backtest.py --years 5 --universe all --compare --scoring v5 --out market_results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v5-comparison
+          path: |
+            demo_results/
+            market_results/
