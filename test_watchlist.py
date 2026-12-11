@@ -139,3 +139,21 @@ def test_research_only_format_does_not_mutate_orders_or_candidate():
     assert vars(original) == before
     # A displayed research observation must never create or confirm a paper order.
     assert "PAPER order emas" in "\n".join(messages([original]))
+
+
+def test_source_status_and_price_coverage_are_both_required():
+    ok = {"sources": {"S&P 500": "ok (503)", "NASDAQ-100": "ok (101)"},
+          "degraded": [], "fallback": False}
+    assert watchlist.verified_source_coverage(ok, 518, 510)
+    assert not watchlist.verified_source_coverage(ok, 518, 400)
+    assert not watchlist.verified_source_coverage(ok, 518, 519)
+    assert not watchlist.verified_source_coverage({}, 518, 510)
+    assert not watchlist.verified_source_coverage(
+        {"sources": {"NASDAQ-100": "to'liq emas (40)"}}, 100, 99
+    )
+    assert not watchlist.verified_source_coverage(
+        {"sources": {"NASDAQ-100": "ok (101)"}, "degraded": ["NASDAQ-100"]}, 101, 100
+    )
+    assert not watchlist.verified_source_coverage(
+        {"sources": {"NASDAQ-100": "ok (101)"}, "fallback": True}, 101, 100
+    )
