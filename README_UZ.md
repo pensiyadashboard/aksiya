@@ -2,7 +2,7 @@
 
 Ushbu loyiha GitHub Actions serverlarida **mutlaqo bepul** ishlaydi:
 - Har **dushanba va chorshanba kuni Toshkent vaqti bilan soat 18:00 atrofida** (13:00 UTC) avtomatik ishga tushadi.
-- **S&P 500 va NASDAQ-100** tarkibidagi 500+ likvid aksiyani texnik (60%) + fundamental (40%) + 15 kunlik Earnings filtri va tarixiy backtest bo'yicha tekshiradi.
+- **S&P 500 va NASDAQ-100** tarkibidagi 500+ likvid aksiyani texnik (60%) + fundamental (40%) + hisobot (Earnings) filtri (21 kun) va tarixiy backtest bo'yicha tekshiradi.
 - Eng kuchli **TOP 10 nomzod**ni Stop-Loss, Take-Profit, aksiyalar soni va tayyor Excel/CSV fayli bilan to'g'ridan-to'g'ri **Telegram**ingizga yuboradi.
 
 ---
@@ -52,6 +52,8 @@ Ushbu loyiha GitHub Actions serverlarida **mutlaqo bepul** ishlaydi:
 | `sector_filter` | `all` | Faqat bitta sohani tekshirish (pastga qarang). |
 | `target_chat_id` | bo'sh | Natijani boshqa Telegram chat/guruhga yuborish. Bo'sh bo'lsa `TELEGRAM_CHAT_ID` ishlatiladi. |
 | `check_ticker` | bo'sh | Faqat bitta aksiyani tekshirish, masalan `NVDA`. |
+| `top_n` | `10` | Nechta aksiya tavsiya qilinadi. |
+| `max_portfolio_risk` | `6` | Barcha tavsiyalarni olsangiz jami risk necha foizdan oshmasin. Jami pozitsiya ham kapitaldan oshmaydi; limitga sig'maganlar "faqat kuzatuv" (0 dona) bo'ladi. |
 
 ### Bozor (`universe`)
 
@@ -89,6 +91,16 @@ Natijada **Win rate** (yutuqli savdolar foizi) va **Profit factor** (jami foyda 
 
 ---
 
+## Strategiyani tarixda sinash (Backtest workflow)
+
+**Actions → Backtest (strategiyani tarixda sinash) → Run workflow**. Jonli botning texnik qoidalari 3–5 yillik tarixda butun ro'yxat bo'yicha sinaladi (Dushanba/Chorshanba signal, portfel va pasayish bozori limitlari, komissiya) va natija **SPY ni ushlab turish** bilan solishtiriladi: yillik daromad, eng katta pasayish, yutuq foizi, yillar kesimi. `grid: true` bo'lsa ball chegarasi 60..80 solishtiriladi. Natija Telegram'ga keladi, savdolar CSV'si esa run sahifasidagi **Artifacts** bo'limida.
+
+Cheklov: fundamental ko'rsatkichlar va hisobot sanalari tarixiy emas, ro'yxat esa bugungi S&P tarkibi, shuning uchun natija biroz optimistik bo'ladi.
+
+Kompyuterda: `python backtest.py --demo --grid` (internetsiz) yoki `python backtest.py --years 5`.
+
+---
+
 ## Kompyuterda sinash
 
 ```bash
@@ -99,3 +111,20 @@ python scanner.py --sector energy        # bitta soha
 UNIVERSE=all900 python scanner.py        # 900 ta aksiya
 ```
 Telegram'ga yuborish uchun `TELEGRAM_BOT_TOKEN` va `TELEGRAM_CHAT_ID` muhit o'zgaruvchilarini o'rnating.
+
+---
+
+## «📥 Olindi» tugmalari va portfel boti
+
+Hisobot ostidagi «📥 TICKER olindi» tugmalarini `.github/workflows/telegram_bot.yml` qayta ishlaydi.
+GitHub Actions doimiy server emas, shuning uchun bot **har 10 daqiqada** bir marta ishga tushadi:
+tugmani bosganingizdan keyin javob odatda 10–15 daqiqa ichida keladi (GitHub jadvali ba'zan kechikadi).
+
+- Tugma bosilsa: savdo portfelga yoziladi, tugma «✅ TICKER olindi» ga o'zgaradi va tasdiq xabari keladi.
+- Ochiq savdolar narxi har safar tekshiriladi: 🛡 Stopni nolga surish, 🎯 Maqsad yoki 🛑 Stop-Loss darajasiga yetsa, bir martalik xabar keladi.
+- Buyruqlar: `/portfel`, `/sotildi NVDA`, `/narx NVDA 182.40` (haqiqiy kirish narxingiz), `/yordam`.
+- Faqat `TELEGRAM_CHAT_ID` dagi chat(lar)dan kelgan bosishlar qabul qilinadi.
+- Portfel holati GitHub Actions keshida saqlanadi (repo'ga commit qilinmaydi, shuning uchun ochiq repo'da ham ko'rinmaydi).
+  Bot workflow'i 7 kundan ortiq o'chirib qo'yilsa, kesh o'chib ketishi va portfel tozalanishi mumkin.
+- Qo'shimcha secret kerak emas: mavjud `TELEGRAM_BOT_TOKEN` va `TELEGRAM_CHAT_ID` ishlatiladi.
+- Diqqat: shu bot tokeni boshqa joyda webhook yoki boshqa bot dasturi bilan ishlatilmasligi kerak.

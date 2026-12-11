@@ -9,9 +9,13 @@ env/
 .env
 .env.*
 
-# Skrinner natijalari
+# Skrinner va backtest natijalari
 swing_top10_natija.csv
 *.csv
+backtest_natija/
+
+# Telegram bot portfel holati (Actions keshida saqlanadi)
+bot_state/
 
 # Tizim va muharrir fayllari
 .DS_Store
