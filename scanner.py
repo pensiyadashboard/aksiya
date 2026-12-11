@@ -1883,6 +1883,23 @@ def run_pipeline(
         LAST_DELIVERY = send_status_message(token, chat_ids, status, journal_docs)
         print("Mos aksiya topilmadi, holat xabari: " + LAST_DELIVERY.summary())
 
+    # Ma'lumot uchun TOP-10: faol PAPER kirish filtrlari va jurnal natijalaridan MUTLAQO alohida.
+    # Hatto TOP 0 savdo signali bo'lsa ham, yetarlicha baholangan nomzodlar ko'rsatiladi.
+    if not single and evaluated and not demo and token and chat_ids:
+        import watchlist
+        watch_msgs = watchlist.build_watchlist_messages(
+            evaluated, top_n=top_n, scoring_mode=SCORING_MODE,
+            scanned=stock_count, shortlisted=len(evaluated),
+            trade_count=len(top_results),
+            degraded=bool(UNIVERSE_STATUS.get("degraded")),
+            scan_failed=bool(scan_errors or ctx.fatal),
+        )
+        watch_delivery = tg_send.broadcast(token, chat_ids, watch_msgs, None, [])
+        print(f"Kuzatuv TOP {min(top_n, len(evaluated))}: {watch_delivery.summary()}")
+        # PAPER hisobotni muvaffaqiyatsiz kuzatuv xabari bilan almashtirmaymiz.
+        if LAST_DELIVERY is None:
+            LAST_DELIVERY = watch_delivery
+
     if ctx.fatal and not demo:
         STATE_FAILURE = ctx.fatal
     elif scan_errors:
