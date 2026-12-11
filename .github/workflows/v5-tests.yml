@@ -1,20 +1,51 @@
-name: V5 isolated tests
+name: Tests
+
 on:
   push:
-    branches: [v5-analysis-upgrade]
+    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: pip install -r requirements.txt
-      - run: python -m compileall -q scanner.py analysis_v5.py bot.py backtest.py
-      - run: python -m unittest discover -v
+          cache: 'pip'
+      - name: Kutubxonalarni o'rnatish
+        run: pip install -r requirements-dev.txt
+      - name: Sintaksis tekshiruvi (barcha .py fayllar)
+        run: python -m compileall -q .
+      - name: Testlar soni (0 bo'lsa xato)
+        run: |
+          n=$(python -m pytest --collect-only -q | grep -c '::' || true)
+          echo "Yig'ilgan testlar: $n"
+          echo "### Yig'ilgan testlar: $n" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$n" -lt 1 ]; then echo "Hech qanday test topilmadi"; exit 1; fi
+      - name: Barcha testlar (pytest + unittest)
+        run: python -m pytest -v -rA --junitxml=test-natija.xml
+      - name: Demo smoke testlari (signal va backtest ishga tushadi)
+        run: |
+          python scanner.py --demo
+          SCORING=v5 python scanner.py --demo
+          python backtest.py --demo --compare --grid --out demo_natija
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: test-natija
+          path: |
+            test-natija.xml
+            demo_natija/
+          if-no-files-found: ignore

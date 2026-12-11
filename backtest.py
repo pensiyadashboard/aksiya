@@ -198,6 +198,25 @@ def build_panel(price_map: Dict[str, pd.DataFrame]) -> Panel:
 # --------------------------------------------------------------------------- #
 # Simulyatsiya
 # --------------------------------------------------------------------------- #
+# Har bir ball tizimi uchun standart minimal ball (bitta manba).
+# CLI'da --min-score yoki BT_MIN_SCORE berilsa, u ustun turadi.
+DEFAULT_MIN_SCORE: Dict[str, float] = {"v1": 60.0, "v5": 65.0}
+
+
+def default_min_score(scoring: str) -> float:
+    """Ball tizimi uchun standart minimal ball. v2 qiymati scanner.V2_MIN_SCORE dan olinadi."""
+    if scoring == "v2":
+        return float(scanner.V2_MIN_SCORE)
+    return DEFAULT_MIN_SCORE[scoring]
+
+
+def resolve_min_score(scoring: str, explicit: Optional[float]) -> Tuple[float, str]:
+    """Amalda ishlatiladigan minimal ball va uning manbai ("CLI/env" yoki "standart")."""
+    if explicit is not None:
+        return float(explicit), "CLI/env"
+    return default_min_score(scoring), "standart"
+
+
 @dataclass
 class Params:
     capital: float = 10_000.0
@@ -458,10 +477,17 @@ def format_report(res: Result, universe_label: str) -> str:
     return "\n".join(lines)
 
 
-def compare_report(panel: Panel, base: Params, v1_min: float, v2_min: float) -> str:
-    """v1 va v2 ball tizimlarini bir xil qoidalarda yonma-yon solishtiradi."""
+def effective_params_text(p: Params, min_src: str = "standart") -> str:
+    """Amalda ishlatilgan barcha parametrlar (hisobotni qayta tiklash uchun)."""
+    items = ", ".join(f"{k}={v}" for k, v in sorted(p.__dict__.items()))
+    return f"Amaldagi parametrlar (min_score manbai: {min_src}): {items}"
+
+
+def compare_report(panel: Panel, base: Params) -> str:
+    """v1, v2 va v5 ball tizimlarini bir xil qoidalarda, har birining standart chegarasi bilan solishtiradi."""
     rows = ["Tizim | ball>= | savdo | yutuq% |   PF  | o'rt.R | yillik% | max pasayish% | Sharpe"]
-    for name, mn in (("v1", v1_min), ("v2", v2_min), ("v5", 65.0)):
+    for name in ("v1", "v2", "v5"):
+        mn = default_min_score(name)
         prm = Params(**{**base.__dict__, "scoring": name, "min_score": mn})
         res = simulate(panel, prm)
         s, t = curve_stats(res.equity), trade_stats(res.trades)
@@ -541,7 +567,12 @@ def main() -> None:
     ap.add_argument("--years", type=int, default=int(os.getenv("BT_YEARS", "5")))
     ap.add_argument("--universe", default=os.getenv("UNIVERSE", "all"))
     ap.add_argument("--sector", default=os.getenv("SECTOR_FILTER", "all"))
-    ap.add_argument("--min-score", type=float, default=float(os.getenv("BT_MIN_SCORE", "60")))
+    ap.add_argument(
+        "--min-score",
+        type=float,
+        default=float(os.environ["BT_MIN_SCORE"]) if os.getenv("BT_MIN_SCORE", "").strip() else None,
+        help="Minimal ball. Berilmasa, ball tizimining standarti: v1=60, v2=V2_MIN_SCORE, v5=65",
+    )
     ap.add_argument("--top-n", type=int, default=int(os.getenv("TOP_N", "10")))
     ap.add_argument("--capital", type=float, default=float(os.getenv("CAPITAL", "10000")))
     ap.add_argument("--risk-pct", type=float, default=float(os.getenv("RISK_PCT", "1.5")))
@@ -561,20 +592,21 @@ def main() -> None:
     if "SPY" not in price_map:
         raise SystemExit("SPY ma'lumoti yuklanmadi, backtest qilib bo'lmaydi.")
 
+    min_score, min_src = resolve_min_score(args.scoring, args.min_score)
     params = Params(
         capital=args.capital,
         risk_pct=args.risk_pct / 100.0,
         max_portfolio_risk_pct=args.max_portfolio_risk / 100.0,
-        min_score=args.min_score,
+        min_score=min_score,
         top_n=args.top_n,
         commission_pct=args.commission_pct / 100.0,
         scoring=args.scoring,
     )
     panel = build_panel(price_map)
     res = simulate(panel, params)
-    report = format_report(res, label)
+    report = format_report(res, label) + "\n\n" + effective_params_text(params, min_src)
     if args.compare:
-        report += "\n\nV1/V2/V5 FAQAT TEXNIK SOLISHTIRISH (fundamental/news/halal tarixiy filtrlari yo‘q):\n" + compare_report(panel, params, 60.0, scanner.V2_MIN_SCORE)
+        report += "\n\nV1/V2/V5 FAQAT TEXNIK SOLISHTIRISH (fundamental/news/halal tarixiy filtrlari yo‘q):\n" + compare_report(panel, params)
     if args.grid:
         report += "\n\n" + grid_report(panel, params, [60, 65, 70, 75, 80])
     print(report)

@@ -1,10 +1,21 @@
 name: V5 market comparison
+# Qo'lda ishga tushirish: Actions -> workflow -> Run workflow (branch: main).
 on:
   push:
     branches: [v5-analysis-upgrade]
     paths: ['backtest.py', '.github/workflows/v5-market-backtest.yml']
+  workflow_dispatch:
+    inputs:
+      years:
+        description: 'Necha yillik tarix'
+        required: false
+        default: '5'
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   compare:
     runs-on: ubuntu-latest
@@ -16,8 +27,10 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python backtest.py --demo --compare --scoring v5 --out demo_results
-      - run: python backtest.py --years 5 --universe all --compare --scoring v5 --out market_results
-      - uses: actions/upload-artifact@v4
+      - env:
+          BT_YEARS: ${{ github.event.inputs.years || '5' }}
+        run: python backtest.py --years "$BT_YEARS" --universe all --compare --scoring v5 --out market_results
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: v5-comparison
