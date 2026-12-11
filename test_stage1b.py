@@ -559,7 +559,7 @@ def test_pipeline_invalid_sector_not_journaled(monkeypatch, tmp_path):
 
 def test_pipeline_empty_sector_from_ok_source_is_error(monkeypatch, tmp_path):
     jpath, sent = fcp._setup(monkeypatch, tmp_path)
-    _real_universe(monkeypatch, lambda url, n: {"XOM": "Energy", "CVX": "Energy"})
+    _real_universe(monkeypatch, lambda url, n, *a: {"XOM": "Energy", "CVX": "Energy"})
     calls = _journal_calls(monkeypatch)
     assert scanner.run_pipeline(10_000, 0.015, "all", "it", demo=False) == []
     _assert_failed_scan(sent, calls, jpath)
