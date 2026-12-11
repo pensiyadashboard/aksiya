@@ -1,0 +1,45 @@
+name: 2B tadqiqot (haqiqiy ma'lumot, Telegram'siz)
+
+# Telegram secret'lari BERILMAYDI: hech qanday xabar yuborilmaydi, bot holati/jurnalga tegilmaydi.
+# Ishga tushirish: Actions → "2B tadqiqot" → Run workflow, yoki study/RUN faylini o'zgartirib push.
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: 'Necha yillik tarix'
+        required: false
+        default: '10'
+  push:
+    branches: [fix/bosqich-2b]
+    paths: ['study/RUN']
+
+permissions:
+  contents: read
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - name: Tadqiqot
+        env:
+          MIN_COMMISSION_USD: ${{ vars.MIN_COMMISSION_USD }}
+          COMMISSION_PCT: ${{ vars.COMMISSION_PCT }}
+          FRACTIONAL_SHARES: ${{ vars.FRACTIONAL_SHARES }}
+          MIN_DOLLAR_VOLUME: ${{ vars.MIN_DOLLAR_VOLUME }}
+          MAX_COST_RISK_PCT: ${{ vars.MAX_COST_RISK_PCT }}
+          SLIPPAGE_PCT: ${{ vars.SLIPPAGE_PCT }}
+        run: python -u study_2b.py --download --years "${{ github.event.inputs.years || '10' }}" --out study_out
+      - name: Natijalar (artifact)
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: stage2b-study
+          path: study_out/
+          if-no-files-found: ignore

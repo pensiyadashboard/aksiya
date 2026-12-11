@@ -187,10 +187,7 @@ def validate_journal(data: Dict) -> None:
 # --------------------------------------------------------------------------- #
 def order_reserve(entry: float, stop: float, order: str) -> Tuple[float, float]:
     """Bir dona uchun ajratiladigan (pul, risk). Market buyurtmada gap zaxirasi ham bor."""
-    worst = entry * (1 + SLIPPAGE_PCT + (GAP_RESERVE_PCT if order == "market" else 0.0))
-    cash = worst * (1 + COMMISSION_PCT)
-    risk = max(worst - stop, 0.01) + (worst + stop) * COMMISSION_PCT + stop * SLIPPAGE_PCT
-    return cash, risk
+    return engine.order_reserve(entry, stop, order == "market", costs(), GAP_RESERVE_PCT)
 
 
 def order_type(entry: float, close: float) -> str:
