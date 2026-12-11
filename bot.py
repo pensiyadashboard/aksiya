@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import math
 import os
 import sys
 from datetime import datetime, timezone
@@ -108,7 +109,7 @@ def allowed_chat_ids() -> set:
 
 def is_allowed(chat_id, user_id, allowed: set) -> bool:
     if not allowed:
-        return True
+        return False
     return str(chat_id) in allowed or str(user_id) in allowed
 
 
@@ -121,6 +122,9 @@ def parse_buy_callback(data: str) -> Optional[Dict]:
     if len(parts) != 6 or parts[0] != "buy":
         return None
     try:
+        entry, stop, target, shares = float(parts[2]), float(parts[3]), float(parts[4]), int(parts[5])
+        if not all(math.isfinite(x) for x in (entry, stop, target)) or not 0 < stop < entry < target or shares <= 0:
+            return None
         return {
             "ticker": parts[1].upper(),
             "entry": float(parts[2]),
@@ -336,6 +340,9 @@ def handle_message(tg: Telegram, state: Dict, m: Dict, allowed: set) -> None:
             new_entry = float(args[1].replace(",", "."))
         except ValueError:
             tg.send(chat_id, "Narx noto'g'ri. Masalan: /narx NVDA 182.40")
+            return
+        if not math.isfinite(new_entry) or new_entry <= 0 or new_entry <= pos["entry"] - pos["stop"]:
+            tg.send(chat_id, "Narx noto‘g‘ri.")
             return
         risk = pos["entry"] - pos["stop"]
         reward = pos["target"] - pos["entry"]
