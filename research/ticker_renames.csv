@@ -1,4 +1,4 @@
-# Ko'rib chiqilgan tiker nomi o'zgarishlari (ticker_map.py nomzodlari, run 48890037498). Faqat shu ro'yxat ishlatiladi.
+# Ko'rib chiqilgan tiker nomi o'zgarishlari (ticker_map.py nomzodlari, run 48890037498 va zanjir uchun 48890766358). Faqat shu ro'yxat ishlatiladi.
 # source: rule = bittaga-bitta + Wikipedia "Date added" qoidasi va qo'lda tasdiq; review = ambiguous nomzoddan qo'lda tanlangan;
 # manual = qoida topa olmagan (belgi qayta ishlatilgan), qo'lda qo'shilgan.
 # Rad etilgan nomzodlar: CA->LIN (CA sotib olingan, LIN = Praxair+Linde, 2018-10 dan oldin narx yo'q), XEC->TT (haqiqiy juft IR->TT),
@@ -7,6 +7,8 @@ old,new,date,source
 HRS,LHX,2019-06-01,rule
 TMK,GL,2019-08-08,rule
 BHGE,BKR,2019-10-18,rule
+HCP,PEAK,2019-11-05,review
+SYMC,NLOK,2019-11-05,review
 BBT,TFC,2019-12-09,review
 JEC,J,2019-12-10,rule
 IR,TT,2020-03-02,manual
