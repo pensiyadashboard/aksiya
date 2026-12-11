@@ -1533,6 +1533,8 @@ def run_pipeline(
             if token and chat_ids and not demo:
                 LAST_DELIVERY = send_status_message(token, chat_ids, msg)
                 print(LAST_DELIVERY.summary())
+            if ctx.fatal and not demo:
+                STATE_FAILURE = ctx.fatal
             return []
 
         ind = compute_indicators(df)
@@ -1662,6 +1664,12 @@ def run_pipeline(
     market_line = f"{mode_icon} <b>{html.escape(ctx.mode_note)}</b>\n" + market_line
     if single and ctx.warnings:
         market_line += "\n" + "\n".join(ctx.warnings)
+    # Yagona fail-closed darvozasi: har qanday yo'lda (umumiy skan, CHECK_TICKER) holat xatosi
+    # bo'lsa yangi signal/buyurtma 0 dona bo'ladi va xato aytiladi. Ball hisobiga tegmaydi.
+    if ctx.fatal and not demo:
+        block_new_orders(top_results, ctx.fatal)
+        if single:
+            market_line += f"\n⛔ <b>XATO: {html.escape(ctx.fatal)}.</b> Yangi signal berilmadi, tahlil faqat ma'lumot uchun."
 
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     if top_results and not demo:
@@ -1712,7 +1720,7 @@ def run_pipeline(
         LAST_DELIVERY = send_status_message(token, chat_ids, status, journal_docs)
         print("Mos aksiya topilmadi, holat xabari: " + LAST_DELIVERY.summary())
 
-    if ctx.fatal and not demo and not single:
+    if ctx.fatal and not demo:
         STATE_FAILURE = ctx.fatal
     return top_results
 
