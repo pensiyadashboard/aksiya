@@ -131,18 +131,29 @@ def exit_prices(p: Panel, e: int, x: int, tickers, policy: str = "last_close") -
     return cx, missing
 
 
+ENTRY_POLICIES = ("cash", "skip")
+
+
 def run_horizon(p: Panel, sc: pd.DataFrame, h: int, members: Optional[pd.DataFrame], rng,
-                exit_policy: str = "last_close", phase: int = 0) -> pd.DataFrame:
+                exit_policy: str = "last_close", phase: int = 0, entry_policy: str = "cash") -> pd.DataFrame:
     """TOP 5 ni har h sessiyada tanlaydi.
 
     exit_policy="legacy" — 2026-12-11 dagi eski xatti-harakat: nomzodlar d+h kuni yopilish narxi BORLAR bilan
     cheklanardi. Bu kelajakka qarash (look-ahead): d kuni aksiya h kundan keyin savdoda bo'lishi noma'lum.
-    Faqat eski natijalarni qayta hosil qilish va taqqoslash uchun qoldirildi.
-    Boshqa siyosatlarda tanlov faqat d kunidagi ball va d+1 ochilish narxi bor-yo'qligiga bog'liq.
+    Faqat eski natijalarni qayta hosil qilish va taqqoslash uchun qoldirildi (kirish ham "skip" kabi).
+    entry_policy — d+1 kuni ochilish narxi yo'q (savdo to'xtagan) aksiya bilan nima qilinadi:
+      cash : TOP 5 faqat d kunidagi ball bilan tanlanadi; ochilmagan aksiyaning ulushi naqd (0%) qoladi.
+             Tasodifiy taqqoslash ham xuddi shu qoida bilan (ochilmagan = 0%). Bu qaror vaqtidagi haqiqiy holat.
+      skip : ochilmaganlar ballga qarashdan OLDIN chiqariladi, ya'ni o'rniga 6-, 7-o'rin kiradi. d+1 ochilishi
+             d kuni noma'lum, shuning uchun bu ham kichik kelajakka qarash; faqat taqqoslash uchun.
     phase — birinchi qaror kuni WARMUP+phase (natijaning boshlang'ich kunga sezgirligini tekshirish uchun).
     """
     if exit_policy not in EXIT_POLICIES:
         raise ValueError(exit_policy)
+    if entry_policy not in ENTRY_POLICIES:
+        raise ValueError(entry_policy)
+    legacy = exit_policy == "legacy"
+    cash = entry_policy == "cash" and not legacy
     n = len(p.dates)
     rows = []
     d = WARMUP + int(phase)
@@ -152,29 +163,30 @@ def run_horizon(p: Panel, sc: pd.DataFrame, h: int, members: Optional[pd.DataFra
             s = s.where(members.iloc[d])
         s = s.dropna()
         e, x = d + 1, d + h
-        o = p.O.iloc[e]
-        if exit_policy == "legacy":
+        o = p.O.iloc[e].reindex(s.index)
+        if legacy:
             c = p.C.iloc[x]
-            valid = s.index[(o[s.index] > 0) & (c[s.index] > 0)]
-            n_missing = 0
-        else:
-            valid = s.index[o[s.index] > 0]
-        s = s[valid]
+            s = s[s.index[(o > 0) & (c[s.index] > 0)]]
+        elif not cash:
+            s = s[s.index[o > 0]]
         if len(s) >= TOP:
-            if exit_policy != "legacy":
-                c, miss = exit_prices(p, e, x, s.index, exit_policy)
+            filled = o[s.index] > 0
+            if legacy:
+                cx, miss = c[s.index], pd.Series(False, index=s.index)
+            else:
+                cx, miss = exit_prices(p, e, x, s.index[filled], exit_policy)
+                cx, miss = cx.reindex(s.index), miss.reindex(s.index, fill_value=False)
+            pool = ((cx * (1 - COST)) / (o[s.index] * (1 + COST)) - 1).where(filled, 0.0)
             pick = s.sort_values(ascending=False, kind="stable").index[:TOP]
-            if exit_policy != "legacy":
-                n_missing = int(miss[pick].sum())
-            rets = (c[pick] * (1 - COST)) / (o[pick] * (1 + COST)) - 1
-            pool = (c[s.index] * (1 - COST)) / (o[s.index] * (1 + COST)) - 1
+            rets = pool[pick]
             rand = np.array([pool.values[rng.choice(len(pool), TOP, replace=False)].mean() for _ in range(RANDOM_DRAWS)])
             spy = p.spy_c.iloc[x] / p.spy_o.iloc[e] - 1
             rows.append({"decision": p.dates[d], "exit": p.dates[x], "ret": float(rets.mean()), "spy": float(spy),
                          "pool_n": int(len(s)), "rand_med": float(np.median(rand)),
                          "rand_pct": float((rand < rets.mean()).mean() * 100),
                          "hit_stock": float((rets > spy).mean()), "picks": ",".join(pick),
-                         "n_missing_exit": int(n_missing)})
+                         "n_missing_exit": int(miss[pick].sum()),
+                         "n_unfilled": int((~filled[pick]).sum())})
         d += h
     return pd.DataFrame(rows)
 

@@ -5,6 +5,8 @@ Usullar va qoidalar retro_h15.py / horizon_study.py dagidek, o'zgartirilmagan. F
   legacy     : eski — nomzodlar d+h kuni yopilish narxi borlar bilan cheklangan (kelajakka qarash).
   last_close : tuzatilgan — tanlov faqat d kunidagi ma'lumot bilan; chiqish narxi yo'q bo'lsa oxirgi mavjud yopilish.
   worst      : tuzatilgan tanlov, chiqish narxi yo'q bo'lsa -100% (pastki chegara, sezgirlik).
+  skip/cash  : d+1 ochilmagan aksiya o'rniga keyingisi kiradimi (skip, eski) yoki ulushi naqd qoladimi (cash, tuzatilgan).
+  last_close haqiqiy sotuv narxi emas, faqat sezgirlik ssenariysi.
 Boshlang'ich kun (phase): 15 sessiyalik usullar 15 xil boshlang'ich kun bilan; bitta boshlanish tasodifiy omad bo'lishi mumkin.
 Ko'p sinov: barcha (usul × universe) bo'yicha bir tomonlama p (normal yaqinlashuv) va Holm tuzatmasi.
 """
@@ -49,14 +51,16 @@ def methods(p, pm, with_mid=True):
     return base
 
 
-def one(p, sc, h, regime, mem, policy, phase=0):
-    r = hs.run_horizon(p, sc, h, mem, np.random.default_rng(12345), exit_policy=policy, phase=phase)
+def one(p, sc, h, regime, mem, policy, phase=0, entry="cash"):
+    r = hs.run_horizon(p, sc, h, mem, np.random.default_rng(12345), exit_policy=policy, phase=phase, entry_policy=entry)
     if regime and not r.empty:
         r = rh.regime_adjust(r, p)
     s = hs.summarize(r, h)
     if s.get("n", 0):
         s["missing_periods"] = int((r["n_missing_exit"] > 0).sum())
         s["missing_picks"] = int(r["n_missing_exit"].sum())
+        s["unfilled_periods"] = int((r["n_unfilled"] > 0).sum())
+        s["unfilled_picks"] = int(r["n_unfilled"].sum())
     return s
 
 
@@ -66,6 +70,7 @@ def run(p, pm, mem_map, with_mid=True):
     for uname, mem in mem_map.items():
         for name, (sc, h, regime) in ms.items():
             res = {pol: one(p, sc, h, regime, mem, pol) for pol in ("legacy", "last_close", "worst")}
+            res["skip"] = one(p, sc, h, regime, mem, "last_close", entry="skip")
             main_rows.append({"universe": uname, "method": name, "h": h, **res})
             if h == 15:
                 ts, ex = [], []
@@ -101,6 +106,13 @@ def render(main_rows, phase_rows, sha, msha) -> str:
                  f"{f(b, 'mean_excess', '+.2f')}% | {f(w, 'mean_excess', '+.2f')}% | {f(a, 't_excess', '.2f')} | {f(b, 't_excess', '.2f')} | "
                  f"{f(w, 't_excess', '.2f')} | {b.get('missing_periods', '—')} | {b.get('missing_picks', '—')} | "
                  f"{r['p']:.4f} | {r['p_holm']:.4f} |")
+    L += ["", "## 1b. Kirish qoidasi: ochilmagan aksiya o'rniga keyingisi (skip) va naqd (cash, tuzatilgan)", "",
+          "| Universe | Usul | Ortiqcha skip | Ortiqcha cash | t skip | t cash | Ochilmagan davrlar | Ochilmagan aksiyalar |",
+          "|---|---|---|---|---|---|---|---|"]
+    for r in main_rows:
+        k, b = r["skip"], r["last_close"]
+        L.append(f"| {r['universe']} | {r['method']} | {f(k, 'mean_excess', '+.2f')}% | {f(b, 'mean_excess', '+.2f')}% | "
+                 f"{f(k, 't_excess', '.2f')} | {f(b, 't_excess', '.2f')} | {b.get('unfilled_periods', '—')} | {b.get('unfilled_picks', '—')} |")
     L += ["", "## 2. Boshlang'ich kunga sezgirlik (15 sessiya, 15 xil boshlanish, tuzatilgan baholash)", "",
           "| Universe | Usul | t min / median / max | Ortiqcha min / median / max | t ≥ 2 bo'lgan boshlanishlar |",
           "|---|---|---|---|---|"]
