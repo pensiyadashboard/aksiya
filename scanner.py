@@ -696,7 +696,27 @@ def enrich_with_gemini_ai(top_results: List[CandidateResult], api_key: str) -> N
         "Faqat JSON formatda qaytar: {\"TICKER\": \"qisqa xulosa\"}.\n\n"
         + json.dumps(context_items, ensure_ascii=False)
     )
-    models_to_try = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-latest")
+    discovered: List[str] = []
+    try:
+        m_resp = requests.get(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            headers={"x-goog-api-key": api_key},
+            timeout=15,
+        )
+        if m_resp.ok:
+            for m in m_resp.json().get("models", []):
+                name = str(m.get("name", "")).replace("models/", "")
+                methods = m.get("supportedGenerationMethods") or []
+                if "generateContent" in methods and "flash" in name.lower() and "tts" not in name.lower() and "image" not in name.lower():
+                    discovered.append(name)
+            discovered.sort(reverse=True)
+            print(f"Topilgan Gemini Flash modellar: {discovered[:5]}")
+        else:
+            print(f"Gemini models ro'yxati xatosi ({m_resp.status_code}): {m_resp.text[:200]}")
+    except Exception as e:
+        print(f"Gemini models tekshiruv xatosi: {e}")
+
+    models_to_try = tuple(dict.fromkeys(discovered + ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"]))
     for model_name in models_to_try:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
