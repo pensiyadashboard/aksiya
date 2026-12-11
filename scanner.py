@@ -1371,7 +1371,7 @@ def build_inline_keyboard(top_results: List[CandidateResult], allow_buy: bool = 
     top_buttons = [
         {
             "text": f"📈 {r.ticker} grafik",
-            "url": f"https://www.tradingview.com/chart/?symbol={r.ticker}",
+            "url": f"https://www.tradingview.com/chart/?symbol={r.ticker.replace(chr(45), chr(46))}",
         }
         for r in top_results[:6]
     ]
@@ -1949,6 +1949,35 @@ def run_pipeline(
 
         LAST_DELIVERY = send_status_message(token, chat_ids, status, journal_docs)
         print("Mos aksiya topilmadi, holat xabari: " + LAST_DELIVERY.summary())
+
+    # OPTIONAL RESEARCH REPORT: data quality is independent of PAPER order selection.
+    # No ranking is emitted from failed/degraded scans, and no claim about
+    # strategy profitability or actual paper execution is made.
+    if (not single and not demo and SCORING_MODE == "v5"
+            and token and chat_ids and evaluated):
+        import watchlist
+        ranked_market_ok = {"SPY", "QQQ"}.issubset(price_map) and size_mult > 0
+        ranked_universe_ok = watchlist.verified_source_coverage(
+            UNIVERSE_STATUS, expected_count, stock_count
+        )
+        rejected_scan = bool(scan_errors or ctx.fatal)
+        watch_msgs = watchlist.build_watchlist_messages(
+            evaluated, top_n=top_n, scoring_mode=SCORING_MODE,
+            scanned=stock_count, shortlisted=len(evaluated), expected=expected_count,
+            market_data_ok=ranked_market_ok,
+            universe_complete=ranked_universe_ok,
+            scan_failed=rejected_scan,
+            degraded=not ranked_universe_ok,
+        )
+        ranked_items = watchlist.rank_watchlist(
+            evaluated, top_n=top_n, market_data_ok=ranked_market_ok,
+            universe_complete=ranked_universe_ok, scoring_mode=SCORING_MODE,
+        ) if not rejected_scan else []
+        keyboard = build_inline_keyboard(ranked_items) if ranked_items else None
+        watch_delivery = tg_send.broadcast(token, chat_ids, watch_msgs, keyboard, [])
+        print(f"Maʼlumot sifati kuzatuvi: {len(ranked_items)} ta; {watch_delivery.summary()}")
+        if LAST_DELIVERY is None:
+            LAST_DELIVERY = watch_delivery
 
     if ctx.fatal and not demo:
         STATE_FAILURE = ctx.fatal
