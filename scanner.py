@@ -948,7 +948,7 @@ def apply_v5(r, fund, df, size_mult):
     f, coverage = fundamental_v5(fund)
     r.fund_score, r.coverage = f, coverage
     r.price_date = str(pd.Timestamp(df.index[-1]).date())
-    r.halal = halal_status(r.ticker)
+    r.halal = halal_status(r.ticker) if os.getenv("HALAL_REQUIRED", "false").lower() == "true" else "Tekshirilmagan"
     r.history_score = round(min(100, max(0, (r.bt_profit_factor - 0.7) * 65)) * min(1, r.bt_trades / 30), 1)
     r.market_score = round(size_mult * 100, 1)
     r.news_score, news_note, known = news_context(r.ticker) if fund.extra is not None else (50.0, "Yangiliklar tekshirilmagan", False)
@@ -963,7 +963,7 @@ def apply_v5(r, fund, df, size_mult):
     if not known or r.news_score < 40: reasons.append("yangilik xavfi yoki ma’lumot yo‘q")
     if not data_fresh(df.index[-1]): reasons.append("narx eskirgan")
     if size_mult <= 0: reasons.append("bozor ma’lumoti yo‘q")
-    if r.halal == "Mos emas" or (os.getenv("HALAL_REQUIRED", "true").lower() == "true" and r.halal != "Tasdiqlangan"): reasons.append("shariat tekshiruvi tasdiqlanmagan yoki mos emas")
+    if os.getenv("HALAL_REQUIRED", "false").lower() == "true" and r.halal != "Tasdiqlangan": reasons.append("shariat tekshiruvi tasdiqlanmagan yoki mos emas")
     if r.total_score < 70 or r.tech_score < 65: reasons.append("ball yetarli emas")
     if r.stop_loss <= 0 or not r.stop_loss < r.entry_price < r.take_profit: reasons.append("risk darajalari noto‘g‘ri")
     if reasons:
