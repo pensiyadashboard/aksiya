@@ -1371,7 +1371,7 @@ def build_inline_keyboard(top_results: List[CandidateResult], allow_buy: bool = 
     top_buttons = [
         {
             "text": f"📈 {r.ticker} grafik",
-            "url": f"https://www.tradingview.com/chart/?symbol={r.ticker}",
+            "url": f"https://www.tradingview.com/chart/?symbol={r.ticker.replace(chr(45), chr(46))}",
         }
         for r in top_results[:6]
     ]
@@ -1963,7 +1963,7 @@ def run_pipeline(
         rejected_scan = bool(scan_errors or ctx.fatal)
         watch_msgs = watchlist.build_watchlist_messages(
             evaluated, top_n=top_n, scoring_mode=SCORING_MODE,
-            scanned=stock_count, shortlisted=len(evaluated),
+            scanned=stock_count, shortlisted=len(evaluated), expected=expected_count,
             market_data_ok=ranked_market_ok,
             universe_complete=ranked_universe_ok,
             scan_failed=rejected_scan,
