@@ -198,7 +198,7 @@ def build_watchlist_messages(
             part = (label if k == 0 else "\n") + html.escape(piece)
             if len(chunk) + len(part) > _MAX_MESSAGE:
                 messages.append(chunk)
-                chunk = title + " (davomi)" + part
+                chunk = title + " (davomi)" + (label if k > 0 else "") + part
             else:
                 chunk += part
     if chunk != title:
