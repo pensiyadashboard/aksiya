@@ -38,7 +38,7 @@ jobs:
           rid="${{ github.event.inputs.data_run_id }}"
           if [ -z "$rid" ]; then rid=$(sed -n 's/^data_run_id=\([0-9]*\).*/\1/p' study/RUN | head -1); fi
           echo "run_id=$rid" >> "$GITHUB_OUTPUT"
-          echo "data_run_id=${rid:-yo'q (yangidan yuklanadi)}"
+          echo "data_run_id=${rid:-none}"
       - name: Oldingi run'dan ma'lumot
         if: steps.src.outputs.run_id != ''
         uses: actions/download-artifact@v5
