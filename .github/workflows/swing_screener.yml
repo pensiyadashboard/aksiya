@@ -29,15 +29,38 @@ on:
         description: 'Faqat 1 ta aksiyani tekshirish (masalan: NVDA)'
         required: false
         default: ''
+      top_n:
+        description: 'Nechta aksiya tavsiya qilinsin'
+        required: false
+        default: '10'
+      max_portfolio_risk:
+        description: 'Barcha tavsiyalar bo''yicha jami risk chegarasi (%)'
+        required: false
+        default: '6'
+      scoring:
+        description: 'Ball tizimi: v1 (eski) yoki v2 (yangi, backtest bilan tekshiring)'
+        required: false
+        default: 'v1'
+
+# Workflow faqat o'qiydi; "actions: write" pastdagi cron'ni faol saqlash qadami uchun.
+permissions:
+  contents: read
+  actions: write
+
+# Ikki skrining bir vaqtda ishlab, Telegram'ga ikki marta yubormasligi uchun
+concurrency:
+  group: swing-screener
+  cancel-in-progress: false
 
 jobs:
   scan-and-notify:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Loyihani yuklab olish
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Python 3.12 ni sozlash
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -54,4 +77,16 @@ jobs:
           RISK_PCT: ${{ github.event.inputs.risk_pct || '1.5' }}
           UNIVERSE: ${{ github.event.inputs.universe || 'all' }}
           SECTOR_FILTER: ${{ github.event.inputs.sector_filter || 'all' }}
+          TOP_N: ${{ github.event.inputs.top_n || '10' }}
+          MAX_PORTFOLIO_RISK_PCT: ${{ github.event.inputs.max_portfolio_risk || '6' }}
+          SCORING: ${{ github.event.inputs.scoring || vars.SCORING || 'v1' }}
         run: python -u scanner.py
+
+      # Public repoda 60 kun commit bo'lmasa GitHub jadvalli (cron) workflow'larni
+      # o'chirib qo'yadi. Har ishga tushganda workflow'ni qayta "yoqib" qo'yamiz.
+      - name: Jadvalni faol saqlash
+        if: always() && github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/swing_screener.yml/enable"

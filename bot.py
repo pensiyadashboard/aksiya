@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""
+Telegram tugmalari va buyruqlarini qayta ishlovchi bot (GitHub Actions uchun).
+==============================================================================
+GitHub Actions doimiy ishlab turadigan server emas, shuning uchun bu skript
+har 10 daqiqada bir marta ishga tushadi (.github/workflows/telegram_bot.yml):
+
+1. Telegram'dan yangi xabarlarni oladi (getUpdates).
+2. «📥 TICKER olindi» tugmasi bosilsa, savdoni portfelga yozadi.
+3. «📤 TICKER sotildi» tugmasi yoki /sotildi buyrug'i bilan savdoni yopadi.
+4. Ochiq savdolar narxini tekshiradi va Stopni nolga surish, Maqsad yoki
+   Stop-Loss darajasiga yetganda bir martalik ogohlantirish yuboradi.
+
+Holat (portfel) bot_state/state.json faylida saqlanadi. Workflow bu papkani
+GitHub Actions keshi orqali bir ishga tushirishdan keyingisiga o'tkazadi.
+
+Buyruqlar: /portfel, /sotildi TICKER, /narx TICKER NARX, /yordam
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
+
+import requests
+
+STATE_PATH = os.getenv("BOT_STATE_PATH", "bot_state/state.json")
+HTTP_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
+}
+
+HELP_TEXT = (
+    "<b>🤖 Bot buyruqlari</b>\n"
+    "/portfel — ochiq savdolar va joriy narxlar\n"
+    "/sotildi TICKER — savdoni yopish (masalan: /sotildi NVDA)\n"
+    "/narx TICKER NARX — haqiqiy kirish narxini yozish (masalan: /narx NVDA 182.40)\n"
+    "/yordam — shu ro'yxat\n\n"
+    "<i>Bot har ~10 daqiqada javob beradi (GitHub Actions jadvali), shuning uchun "
+    "tugmani bosgandan keyin javob biroz kechikib keladi.</i>"
+)
+
+
+# --------------------------------------------------------------------------- #
+# Holat (state)
+# --------------------------------------------------------------------------- #
+def empty_state() -> Dict:
+    return {"offset": 0, "positions": {}, "closed": []}
+
+
+def load_state(path: str = STATE_PATH) -> Dict:
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return empty_state()
+    base = empty_state()
+    base.update(data)
+    return base
+
+
+def save_state(state: Dict, path: str = STATE_PATH) -> None:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+# --------------------------------------------------------------------------- #
+# Telegram API
+# --------------------------------------------------------------------------- #
+class Telegram:
+    def __init__(self, token: str):
+        self.base = f"https://api.telegram.org/bot{token}"
+
+    def call(self, method: str, **params) -> Optional[Dict]:
+        try:
+            resp = requests.post(f"{self.base}/{method}", json=params, timeout=30)
+            data = resp.json()
+        except (requests.RequestException, ValueError) as e:
+            print(f"Telegram {method} xatosi: {e}")
+            return None
+        if not data.get("ok"):
+            print(f"Telegram {method} javobi: {data.get('description')}")
+            return None
+        return data.get("result")
+
+    def send(self, chat_id, text: str, reply_markup: Optional[Dict] = None) -> None:
+        params = {"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
+        if reply_markup:
+            params["reply_markup"] = reply_markup
+        self.call("sendMessage", **params)
+
+
+def allowed_chat_ids() -> set:
+    raw = ",".join([os.getenv("TELEGRAM_CHAT_ID", ""), os.getenv("ALLOWED_CHAT_IDS", "")])
+    return {c.strip() for c in raw.split(",") if c.strip()}
+
+
+def is_allowed(chat_id, user_id, allowed: set) -> bool:
+    if not allowed:
+        return True
+    return str(chat_id) in allowed or str(user_id) in allowed
+
+
+# --------------------------------------------------------------------------- #
+# Savdolar bilan ishlash
+# --------------------------------------------------------------------------- #
+def parse_buy_callback(data: str) -> Optional[Dict]:
+    """scanner.py dagi format: buy:TICKER:entry:stop:target:shares"""
+    parts = data.split(":")
+    if len(parts) != 6 or parts[0] != "buy":
+        return None
+    try:
+        return {
+            "ticker": parts[1].upper(),
+            "entry": float(parts[2]),
+            "stop": float(parts[3]),
+            "target": float(parts[4]),
+            "shares": int(parts[5]),
+        }
+    except ValueError:
+        return None
+
+
+def breakeven_of(pos: Dict) -> float:
+    # scanner.py: stop = close - 1.5*ATR, breakeven = close + 1.5*ATR => +1R
+    return round(pos["entry"] + (pos["entry"] - pos["stop"]), 2)
+
+
+def add_position(state: Dict, info: Dict, chat_id) -> str:
+    t = info["ticker"]
+    if t in state["positions"]:
+        return f"ℹ️ <b>{html.escape(t)}</b> allaqachon portfelda bor."
+    pos = dict(info)
+    pos["breakeven"] = breakeven_of(pos)
+    pos["opened_at"] = now_iso()
+    pos["chat_id"] = chat_id
+    pos["alerts"] = []
+    state["positions"][t] = pos
+    return (
+        f"✅ <b>{html.escape(t)}</b> savdosi portfelga yozildi\n"
+        f"📍 Kirish: <b>${pos['entry']:.2f}</b> · 📦 {pos['shares']} dona\n"
+        f"🛡 Stopni nolga surish: ${pos['breakeven']:.2f}\n"
+        f"🎯 Maqsad: ${pos['target']:.2f} · 🛑 Stop: ${pos['stop']:.2f}\n"
+        f"<i>Narx shu darajalarga yetsa xabar beraman. Kirish narxingiz boshqacha bo'lsa: "
+        f"/narx {html.escape(t)} NARX</i>"
+    )
+
+
+def close_position(state: Dict, ticker: str, price: Optional[float]) -> str:
+    t = ticker.upper()
+    pos = state["positions"].pop(t, None)
+    if pos is None:
+        return f"ℹ️ <b>{html.escape(t)}</b> portfelda topilmadi."
+    pos["closed_at"] = now_iso()
+    pnl_line = ""
+    if price:
+        pos["exit"] = price
+        pnl = (price - pos["entry"]) * pos["shares"]
+        pct = (price / pos["entry"] - 1) * 100 if pos["entry"] else 0.0
+        pos["pnl"] = round(pnl, 2)
+        pnl_line = f"\nTaxminiy natija: <b>{pnl:+,.2f}$</b> ({pct:+.1f}%, narx ${price:.2f})"
+    state["closed"] = (state.get("closed") or [])[-49:] + [pos]
+    return f"📤 <b>{html.escape(t)}</b> savdosi yopildi.{pnl_line}"
+
+
+def sell_keyboard(ticker: str) -> Dict:
+    return {"inline_keyboard": [[{"text": f"📤 {ticker} sotildi", "callback_data": f"sell:{ticker}"}]]}
+
+
+def mark_button_done(tg: Telegram, message: Dict, callback_data: str, ticker: str) -> None:
+    """Bosilgan tugma matnini «✅ TICKER olindi» ga almashtiradi."""
+    markup = message.get("reply_markup") or {}
+    rows = markup.get("inline_keyboard")
+    if not rows:
+        return
+    changed = False
+    for row in rows:
+        for btn in row:
+            if btn.get("callback_data") == callback_data:
+                btn["text"] = f"✅ {ticker} olindi"
+                btn["callback_data"] = f"done:{ticker}"
+                changed = True
+    if changed:
+        tg.call(
+            "editMessageReplyMarkup",
+            chat_id=message["chat"]["id"],
+            message_id=message["message_id"],
+            reply_markup={"inline_keyboard": rows},
+        )
+
+
+# --------------------------------------------------------------------------- #
+# Narxlar
+# --------------------------------------------------------------------------- #
+def fetch_prices(tickers: List[str]) -> Dict[str, float]:
+    prices: Dict[str, float] = {}
+    for t in tickers:
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{t}"
+        try:
+            resp = requests.get(url, params={"range": "1d", "interval": "5m"}, headers=HTTP_HEADERS, timeout=15)
+            meta = resp.json()["chart"]["result"][0]["meta"]
+            price = meta.get("regularMarketPrice")
+            if price:
+                prices[t] = float(price)
+        except Exception as e:  # noqa: BLE001 - narx olinmasa shunchaki o'tkazib yuboramiz
+            print(f"{t} narxini olib bo'lmadi: {e}")
+    return prices
+
+
+def check_alerts(state: Dict, prices: Dict[str, float]) -> List[tuple]:
+    """(chat_id, matn, ticker) ro'yxatini qaytaradi; har daraja uchun bir marta."""
+    out = []
+    for t, pos in state["positions"].items():
+        p = prices.get(t)
+        if p is None:
+            continue
+        alerts = pos.setdefault("alerts", [])
+        safe = html.escape(t)
+        if p <= pos["stop"] and "stop" not in alerts:
+            alerts.append("stop")
+            out.append((pos["chat_id"], f"🛑 <b>{safe}</b> Stop-Loss darajasiga tushdi: ${p:.2f} (stop ${pos['stop']:.2f}).\nSotgan bo'lsangiz, tugmani bosing.", t))
+        elif p >= pos["target"] and "target" not in alerts:
+            alerts.append("target")
+            out.append((pos["chat_id"], f"🎯 <b>{safe}</b> Maqsad narxiga yetdi: ${p:.2f} (maqsad ${pos['target']:.2f}). Foydani olishni o'ylab ko'ring.", t))
+        elif p >= pos["breakeven"] and "breakeven" not in alerts:
+            alerts.append("breakeven")
+            out.append((pos["chat_id"], f"🛡 <b>{safe}</b> ${p:.2f} ga yetdi. Stop-Loss ni kirish narxiga (${pos['entry']:.2f}) ko'taring.", t))
+    return out
+
+
+def portfolio_text(state: Dict, prices: Dict[str, float]) -> str:
+    if not state["positions"]:
+        return "📭 Portfel bo'sh. Hisobotdagi «📥 Olindi» tugmasini bosib savdo qo'shing."
+    lines = ["<b>💼 Ochiq savdolar</b>"]
+    total = 0.0
+    for t, pos in sorted(state["positions"].items()):
+        p = prices.get(t)
+        if p is not None:
+            pnl = (p - pos["entry"]) * pos["shares"]
+            total += pnl
+            pct = (p / pos["entry"] - 1) * 100 if pos["entry"] else 0.0
+            now_s = f"hozir ${p:.2f} → <b>{pnl:+,.0f}$</b> ({pct:+.1f}%)"
+        else:
+            now_s = "narx noma'lum"
+        lines.append(
+            f"• <b>{html.escape(t)}</b> {pos['shares']} dona @ ${pos['entry']:.2f} · {now_s}\n"
+            f"   🛑 ${pos['stop']:.2f} · 🛡 ${pos['breakeven']:.2f} · 🎯 ${pos['target']:.2f}"
+        )
+    lines.append(f"\nJami ochiq natija: <b>{total:+,.0f}$</b>")
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- #
+# Yangilanishlarni qayta ishlash
+# --------------------------------------------------------------------------- #
+def handle_callback(tg: Telegram, state: Dict, cq: Dict, allowed: set) -> None:
+    data = cq.get("data") or ""
+    msg = cq.get("message") or {}
+    chat_id = (msg.get("chat") or {}).get("id") or (cq.get("from") or {}).get("id")
+    user_id = (cq.get("from") or {}).get("id")
+    # Kechikkan javoblarda Telegram "query is too old" deydi — bu normal.
+    tg.call("answerCallbackQuery", callback_query_id=cq.get("id"), text="Qabul qilindi")
+
+    if not is_allowed(chat_id, user_id, allowed):
+        print(f"Ruxsatsiz foydalanuvchi: chat={chat_id} user={user_id}")
+        return
+
+    if data.startswith("buy:"):
+        info = parse_buy_callback(data)
+        if not info:
+            return
+        text = add_position(state, info, chat_id)
+        tg.send(chat_id, text, sell_keyboard(info["ticker"]))
+        if msg:
+            mark_button_done(tg, msg, data, info["ticker"])
+    elif data.startswith("sell:"):
+        ticker = data.split(":", 1)[1]
+        price = fetch_prices([ticker]).get(ticker.upper())
+        tg.send(chat_id, close_position(state, ticker, price))
+
+
+def handle_message(tg: Telegram, state: Dict, m: Dict, allowed: set) -> None:
+    text = (m.get("text") or "").strip()
+    if not text.startswith("/"):
+        return
+    chat_id = m["chat"]["id"]
+    user_id = (m.get("from") or {}).get("id")
+    if not is_allowed(chat_id, user_id, allowed):
+        print(f"Ruxsatsiz foydalanuvchi: chat={chat_id} user={user_id}")
+        return
+
+    parts = text.split()
+    cmd = parts[0].split("@")[0].lower()
+    args = parts[1:]
+
+    if cmd in ("/start", "/yordam", "/help"):
+        tg.send(chat_id, HELP_TEXT)
+    elif cmd in ("/portfel", "/portfolio"):
+        prices = fetch_prices(list(state["positions"]))
+        tg.send(chat_id, portfolio_text(state, prices))
+    elif cmd == "/sotildi":
+        if not args:
+            tg.send(chat_id, "Foydalanish: /sotildi TICKER (masalan: /sotildi NVDA)")
+            return
+        ticker = args[0].upper()
+        price = None
+        if len(args) > 1:
+            try:
+                price = float(args[1].replace(",", "."))
+            except ValueError:
+                price = None
+        if price is None:
+            price = fetch_prices([ticker]).get(ticker)
+        tg.send(chat_id, close_position(state, ticker, price))
+    elif cmd == "/narx":
+        if len(args) < 2:
+            tg.send(chat_id, "Foydalanish: /narx TICKER NARX (masalan: /narx NVDA 182.40)")
+            return
+        ticker = args[0].upper()
+        pos = state["positions"].get(ticker)
+        if pos is None:
+            tg.send(chat_id, f"ℹ️ <b>{html.escape(ticker)}</b> portfelda topilmadi.")
+            return
+        try:
+            new_entry = float(args[1].replace(",", "."))
+        except ValueError:
+            tg.send(chat_id, "Narx noto'g'ri. Masalan: /narx NVDA 182.40")
+            return
+        risk = pos["entry"] - pos["stop"]
+        reward = pos["target"] - pos["entry"]
+        pos["entry"] = new_entry
+        pos["stop"] = round(new_entry - risk, 2)
+        pos["target"] = round(new_entry + reward, 2)
+        pos["breakeven"] = breakeven_of(pos)
+        pos["alerts"] = []
+        tg.send(
+            chat_id,
+            f"✏️ <b>{html.escape(ticker)}</b> kirish narxi ${new_entry:.2f} ga o'zgartirildi.\n"
+            f"🛑 Stop ${pos['stop']:.2f} · 🛡 ${pos['breakeven']:.2f} · 🎯 ${pos['target']:.2f}",
+        )
+
+
+def process_updates(tg: Telegram, state: Dict, updates: List[Dict], allowed: set) -> None:
+    for upd in updates:
+        state["offset"] = max(state.get("offset", 0), upd["update_id"] + 1)
+        try:
+            if "callback_query" in upd:
+                handle_callback(tg, state, upd["callback_query"], allowed)
+            elif "message" in upd:
+                handle_message(tg, state, upd["message"], allowed)
+        except Exception as e:  # noqa: BLE001 - bitta xato butun navbatni to'xtatmasin
+            print(f"Yangilanish {upd.get('update_id')} xatosi: {e}")
+
+
+def run(no_prices: bool = False) -> int:
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    if not token:
+        print("TELEGRAM_BOT_TOKEN kiritilmagan.")
+        return 1
+    tg = Telegram(token)
+    allowed = allowed_chat_ids()
+    state = load_state()
+
+    updates = tg.call(
+        "getUpdates",
+        offset=state.get("offset", 0),
+        timeout=0,
+        allowed_updates=["message", "callback_query"],
+    )
+    if updates is None:
+        return 1
+    print(f"Yangi yangilanishlar: {len(updates)}")
+    process_updates(tg, state, updates, allowed)
+
+    if state["positions"] and not no_prices:
+        prices = fetch_prices(list(state["positions"]))
+        for chat_id, text, ticker in check_alerts(state, prices):
+            tg.send(chat_id, text, sell_keyboard(ticker))
+
+    # offset keyingi ishga tushirishda getUpdates ga beriladi va shu bilan
+    # qayta ishlangan yangilanishlar Telegram'da tasdiqlanadi. Holat saqlanmay
+    # qolsa, yangilanishlar qayta keladi (takroriy «olindi» e'tiborsiz qoldiriladi).
+    save_state(state)
+    print(f"Ochiq savdolar: {len(state['positions'])}")
+    return 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Telegram tugmalari uchun bot")
+    parser.add_argument("--no-prices", action="store_true", help="Narxlarni tekshirmaslik")
+    args = parser.parse_args()
+    sys.exit(run(no_prices=args.no_prices))
+
+
+if __name__ == "__main__":
+    main()

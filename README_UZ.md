@@ -2,7 +2,7 @@
 
 Ushbu loyiha GitHub Actions serverlarida **mutlaqo bepul** ishlaydi:
 - Har **dushanba va chorshanba kuni Toshkent vaqti bilan soat 18:00 atrofida** (13:00 UTC) avtomatik ishga tushadi.
-- **S&P 500 va NASDAQ-100** tarkibidagi 500+ likvid aksiyani texnik (60%) + fundamental (40%) + 15 kunlik Earnings filtri va tarixiy backtest bo'yicha tekshiradi.
+- **S&P 500 va NASDAQ-100** tarkibidagi 500+ likvid aksiyani texnik (60%) + fundamental (40%) + hisobot (Earnings) filtri (21 kun) va tarixiy backtest bo'yicha tekshiradi.
 - Eng kuchli **TOP 10 nomzod**ni Stop-Loss, Take-Profit, aksiyalar soni va tayyor Excel/CSV fayli bilan to'g'ridan-to'g'ri **Telegram**ingizga yuboradi.
 
 ---
@@ -29,8 +29,112 @@ Ushbu loyiha GitHub Actions serverlarida **mutlaqo bepul** ishlaydi:
 2. **New repository secret** tugmasini bosib ikkita maxfiy kalit qo'shing:
    - Nomi: `TELEGRAM_BOT_TOKEN` | Qiymati: BotFather bergan token
    - Nomi: `TELEGRAM_CHAT_ID` | Qiymati: sizning Chat ID raqamingiz
+3. **Ixtiyoriy:** har bir aksiyaga qisqa AI izoh qo'shish uchun uchinchi kalitni qo'shing:
+   - Nomi: `GEMINI_API_KEY` | Qiymati: [Google AI Studio](https://aistudio.google.com/apikey) dan olingan bepul API kalit
+   > Bu kalit bo'lmasa ham bot to'liq ishlaydi, faqat AI izohlari chiqmaydi.
 
 ### 5-qadam: Birinchi marta qo'lda sinab ko'ring
 1. Repository'ning yuqori menyusidan **Actions** bo'limiga o'ting.
 2. Chap tarafdan **10-15 Kunlik Swing Skriner (Telegram)** ni tanlang.
 3. **Run workflow** tugmasini bosing (xohlasangiz kapital va risk foizini o'zgartiring) -> 2–3 daqiqada Telegram'ingizga TOP 10 hisobot va CSV fayl keladi!
+
+---
+
+## Qo'lda ishga tushirish sozlamalari (Run workflow)
+
+**Run workflow** tugmasini bosganda quyidagi maydonlarni o'zgartirish mumkin. Avtomatik (dushanba/chorshanba) ishga tushishda standart qiymatlar ishlatiladi.
+
+| Maydon | Standart | Ma'nosi |
+|---|---|---|
+| `capital` | `10000` | Savdo kapitali ($). Aksiyalar soni shunga qarab hisoblanadi. |
+| `risk_pct` | `1.5` | Bitta savdoda kapitalning necha foizini xavf ostiga qo'yish. |
+| `universe` | `all` | Qaysi aksiyalar tekshiriladi (pastga qarang). |
+| `sector_filter` | `all` | Faqat bitta sohani tekshirish (pastga qarang). |
+| `target_chat_id` | bo'sh | Natijani boshqa Telegram chat/guruhga yuborish. Bo'sh bo'lsa `TELEGRAM_CHAT_ID` ishlatiladi. |
+| `check_ticker` | bo'sh | Faqat bitta aksiyani tekshirish, masalan `NVDA`. |
+| `top_n` | `10` | Nechta aksiya tavsiya qilinadi. |
+| `scoring` | `v1` | Ball tizimi. `v2` — yangi texnik ball va fundamental filtr (pastga qarang). |
+| `max_portfolio_risk` | `6` | Barcha tavsiyalarni olsangiz jami risk necha foizdan oshmasin. Jami pozitsiya ham kapitaldan oshmaydi; limitga sig'maganlar "faqat kuzatuv" (0 dona) bo'ladi. |
+
+### Bozor (`universe`)
+
+| Qiymat | Nima tekshiriladi |
+|---|---|
+| `all` | S&P 500 + NASDAQ-100 (~500 ta aksiya) |
+| `all900` | S&P 500 + S&P 400 MidCap + NASDAQ-100 (~900 ta aksiya). Ko'proq imkoniyat, lekin ishlash vaqti 2 barobar uzoqroq. |
+| `sp500` | Faqat S&P 500 |
+| `nasdaq100` | Faqat NASDAQ-100 |
+
+### Soha filtri (`sector_filter`)
+
+| Qiymat | Qaysi sohalar kiradi |
+|---|---|
+| `all` | Barcha sohalar (bitta sohadan ko'pi bilan 2 ta aksiya TOP 10 ga kiradi) |
+| `it` | Texnologiya va Aloqa/Media |
+| `energy` | Yoqilg'i va Energetika |
+| `healthcare` | Tibbiyot |
+| `consumer` | Iste'mol va Oziq-ovqat/Maishiy |
+| `financials` | Moliya va Bank |
+| `industrials` | Sanoat va Xomashyo |
+
+Soha tanlanganda "bitta sohadan 2 ta" cheklovi olib tashlanadi va TOP 10 butunlay o'sha sohadan tuziladi.
+
+---
+
+## Backtest qanday hisoblanadi
+
+Har bir nomzod uchun so'nggi ~18 oylik tarix bo'yicha xuddi shu texnik signal sinab ko'riladi:
+- Kirish: signal kuni yopilish narxi. Stop: 1.5 × ATR, maqsad: 3 × ATR, +1.5 ATR dan keyin stop kirish narxiga suriladi, ko'pi bilan 15 kun ushlanadi.
+- **RS vs SPY** har bir tarixiy kun uchun o'sha kungacha bo'lgan ma'lumotdan alohida hisoblanadi (oldin bitta qat'iy qiymat ishlatilardi).
+- **Komissiya va sirpanish** kirishda ham, chiqishda ham ayiriladi. Standart: har bir tomonga 0.1%. O'zgartirish uchun workflow'dagi `env` bo'limiga `BT_COMMISSION_PCT: '0.05'` kabi qator qo'shing.
+
+Natijada **Win rate** (yutuqli savdolar foizi) va **Profit factor** (jami foyda / jami zarar) hisobotda ko'rsatiladi.
+
+---
+
+## Ball tizimlari: v1 va v2
+
+- **v1** (standart): texnik ball 60% + fundamental ball 40% (P/E, daromad o'sishi, qarz, ROE).
+- **v2**: texnik ball silliq hisoblanadi (zinapoya yo'q) va qo'shimcha ravishda 6 oylik momentum, sokin (kam hajmli) pullback, qaytish tasdig'i (yopilish kechagi maksimumdan yuqori) va EMA50 o'sishini hisobga oladi. Fundamental endi vazn emas, **filtr**: zarar ko'rayotgan, daromadi 5% dan ko'p tushgan yoki qarzi juda yuqori (banklar/ko'chmas mulk/kommunaldan tashqari) kompaniyalar chiqariladi. Ustiga oxirgi hisobot kutilgandan yaxshi chiqqani va tahlilchilar prognozni oshirgani uchun +10 gacha bonus (⚡ qatorida ko'rinadi).
+
+Backtest workflow har doim v1 va v2 ni yonma-yon solishtiradi. v2 yaxshiroq chiqsa, uni doimiy yoqish uchun: **Settings → Secrets and variables → Actions → Variables** bo'limida `SCORING` = `v2` o'zgaruvchisini qo'shing (jadvalli ishga tushishlar ham shuni ishlatadi).
+
+---
+
+## Strategiyani tarixda sinash (Backtest workflow)
+
+**Actions → Backtest (strategiyani tarixda sinash) → Run workflow**. Jonli botning texnik qoidalari 3–5 yillik tarixda butun ro'yxat bo'yicha sinaladi (Dushanba/Chorshanba signal, portfel va pasayish bozori limitlari, komissiya) va natija **SPY ni ushlab turish** bilan solishtiriladi: yillik daromad, eng katta pasayish, yutuq foizi, yillar kesimi. `grid: true` bo'lsa ball chegarasi 60..80 solishtiriladi. Natija Telegram'ga keladi, savdolar CSV'si esa run sahifasidagi **Artifacts** bo'limida.
+
+Cheklov: fundamental ko'rsatkichlar va hisobot sanalari tarixiy emas, ro'yxat esa bugungi S&P tarkibi, shuning uchun natija biroz optimistik bo'ladi.
+
+Kompyuterda: `python backtest.py --demo --grid` (internetsiz) yoki `python backtest.py --years 5`.
+
+---
+
+## Kompyuterda sinash
+
+```bash
+pip install -r requirements.txt
+python scanner.py --demo                 # internetsiz, sun'iy ma'lumot bilan sinov
+python scanner.py --ticker NVDA          # bitta aksiya
+python scanner.py --sector energy        # bitta soha
+UNIVERSE=all900 python scanner.py        # 900 ta aksiya
+```
+Telegram'ga yuborish uchun `TELEGRAM_BOT_TOKEN` va `TELEGRAM_CHAT_ID` muhit o'zgaruvchilarini o'rnating.
+
+---
+
+## «📥 Olindi» tugmalari va portfel boti
+
+Hisobot ostidagi «📥 TICKER olindi» tugmalarini `.github/workflows/telegram_bot.yml` qayta ishlaydi.
+GitHub Actions doimiy server emas, shuning uchun bot **har 10 daqiqada** bir marta ishga tushadi:
+tugmani bosganingizdan keyin javob odatda 10–15 daqiqa ichida keladi (GitHub jadvali ba'zan kechikadi).
+
+- Tugma bosilsa: savdo portfelga yoziladi, tugma «✅ TICKER olindi» ga o'zgaradi va tasdiq xabari keladi.
+- Ochiq savdolar narxi har safar tekshiriladi: 🛡 Stopni nolga surish, 🎯 Maqsad yoki 🛑 Stop-Loss darajasiga yetsa, bir martalik xabar keladi.
+- Buyruqlar: `/portfel`, `/sotildi NVDA`, `/narx NVDA 182.40` (haqiqiy kirish narxingiz), `/yordam`.
+- Faqat `TELEGRAM_CHAT_ID` dagi chat(lar)dan kelgan bosishlar qabul qilinadi.
+- Portfel holati GitHub Actions keshida saqlanadi (repo'ga commit qilinmaydi, shuning uchun ochiq repo'da ham ko'rinmaydi).
+  Bot workflow'i 7 kundan ortiq o'chirib qo'yilsa, kesh o'chib ketishi va portfel tozalanishi mumkin.
+- Qo'shimcha secret kerak emas: mavjud `TELEGRAM_BOT_TOKEN` va `TELEGRAM_CHAT_ID` ishlatiladi.
+- Diqqat: shu bot tokeni boshqa joyda webhook yoki boshqa bot dasturi bilan ishlatilmasligi kerak.

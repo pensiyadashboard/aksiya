@@ -1,0 +1,58 @@
+name: Backtest (strategiyani tarixda sinash)
+
+# Faqat qo'lda ishga tushiriladi: Actions → "Backtest" → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: 'Necha yillik tarix (masalan: 5)'
+        required: false
+        default: '5'
+      universe:
+        description: 'Bozor (all, all900, sp500, nasdaq100)'
+        required: false
+        default: 'all'
+      min_score:
+        description: 'Minimal texnik ball'
+        required: false
+        default: '60'
+      grid:
+        description: 'Ball 60..80 ni solishtirish (true/false)'
+        required: false
+        default: 'true'
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Loyihani yuklab olish
+        uses: actions/checkout@v5
+      - name: Python 3.12 ni sozlash
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - name: Kutubxonalarni o'rnatish
+        run: pip install -r requirements.txt
+      - name: Backtest
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BT_YEARS: ${{ github.event.inputs.years || '5' }}
+          UNIVERSE: ${{ github.event.inputs.universe || 'all' }}
+          BT_MIN_SCORE: ${{ github.event.inputs.min_score || '60' }}
+        run: |
+          extra=""
+          if [ "${{ github.event.inputs.grid }}" = "true" ]; then extra="--grid"; fi
+          python -u backtest.py --telegram --compare $extra
+      - name: Natijalarni saqlash
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: backtest-natija
+          path: backtest_natija/
+          if-no-files-found: ignore
