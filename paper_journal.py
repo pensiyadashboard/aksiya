@@ -33,13 +33,17 @@ from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Set, Tuple
 if TYPE_CHECKING:  # pandas faqat narx bilan ishlaganda kerak (bot.py uni o'rnatmaydi)
     import pandas as pd
 
+import engine
 import state_store
 from state_store import StateError
 
 LIMIT_VALID_DAYS = 3
 MAX_HOLD_DAYS = 15
-COMMISSION_PCT = float(os.getenv("PAPER_COMMISSION_PCT", "0.1")) / 100.0
+COMMISSION_PCT = float(os.getenv("PAPER_COMMISSION_PCT") or os.getenv("COMMISSION_PCT") or "0.1") / 100.0
 SLIPPAGE_PCT = float(os.getenv("PAPER_SLIPPAGE_PCT", "0.05")) / 100.0
+# Umumiy dvigatel: minimal komissiya va kasr aksiya (egasi sozlaydi, standart: $0, yo'q).
+MIN_COMMISSION_USD = engine._env_float("MIN_COMMISSION_USD", 0.0)
+FRACTIONAL = engine._env_bool("FRACTIONAL_SHARES", False)
 GAP_RESERVE_PCT = float(os.getenv("PAPER_GAP_RESERVE_PCT", "2")) / 100.0  # market buyurtma uchun
 LIVE_ENABLED = False  # 4-bosqich tasdig'igacha o'zgartirilmaydi
 STATUSES = ("pending", "open", "closed", "expired", "cancelled", "rejected", "duplicate")
@@ -84,6 +88,16 @@ def _int(x, what: str, minimum: int) -> int:
     if isinstance(x, bool) or not isinstance(x, int) or x < minimum:
         raise StateError(f"{what} butun son >= {minimum} emas")
     return x
+
+
+def _shares(x, what: str, positive: bool) -> None:
+    """Butun son; kasr aksiya yoqilgan bo'lsa musbat chekli son ham bo'ladi."""
+    if FRACTIONAL and isinstance(x, float) and not isinstance(x, bool):
+        state_store.finite(x, what, positive=positive)
+        if positive and x <= 0:
+            raise StateError(f"{what} musbat emas")
+        return
+    _int(x, what, 1 if positive else 0)
 
 
 def validate_position(t: str, pos: Dict) -> None:
@@ -136,7 +150,7 @@ def validate_entry(e: Dict) -> None:
         raise StateError(f"status noto'g'ri: {st!r}")
     for k in ("entry", "stop", "target"):
         state_store.finite(e.get(k), f"{e['ticker']}.{k}")
-    _int(e.get("shares"), f"{e['ticker']}.shares", 1 if st in ACTIVE else 0)
+    _shares(e.get("shares"), f"{e['ticker']}.shares", st in ACTIVE)
     if st in ACTIVE:
         state_store.finite(e.get("reserved_cash"), f"{e['ticker']}.reserved_cash")
         state_store.finite(e.get("reserved_risk"), f"{e['ticker']}.reserved_risk")
@@ -272,9 +286,9 @@ def record_scan(
             "stop": float(r.stop_loss),
             "breakeven": float(r.breakeven_price),
             "target": float(r.take_profit),
-            "shares": int(r.shares),
-            "reserved_cash": round(cash_ps * int(r.shares), 4),
-            "reserved_risk": round(risk_ps * int(r.shares), 4),
+            "shares": engine.floor_shares(r.shares, FRACTIONAL) if r.shares > 0 else 0,
+            "reserved_cash": round(cash_ps * max(r.shares, 0), 4),
+            "reserved_risk": round(risk_ps * max(r.shares, 0), 4),
             "total_score": r.total_score,
             "tech_score": r.tech_score,
             "fund_score": r.fund_score,
@@ -313,20 +327,28 @@ def record_scan(
     return counts
 
 
+def costs() -> "engine.Costs":
+    # Har chaqiruvda modul qiymatlaridan (testlar va muhit o'zgarishini hisobga oladi).
+    return engine.Costs(COMMISSION_PCT, MIN_COMMISSION_USD, SLIPPAGE_PCT)
+
+
 def _close(e: Dict, price: float, when, reason: str) -> None:
     import pandas as pd
+    COSTS = costs()
 
-    exit_px = price * (1 - SLIPPAGE_PCT)
+    exit_px = COSTS.sell_price(price)
     fill = e["fill"]
-    fees = (fill + exit_px) * COMMISSION_PCT
+    n = e["shares"]
+    fees = COSTS.round_trip(fill, exit_px, n)  # minimal komissiya buyurtma boshiga
     risk_ps = max(fill - e["stop"], 0.01)
+    pnl = (exit_px - fill) * n - fees
     e.update(
         status="closed",
         exit=round(exit_px, 4),
         exit_date=str(pd.Timestamp(when).date()),
         exit_reason=reason,
-        r_multiple=round((exit_px - fill - fees) / risk_ps, 3),
-        pnl=round((exit_px - fill - fees) * e["shares"], 2),
+        r_multiple=round(pnl / (risk_ps * n), 3) if n else 0.0,
+        pnl=round(pnl, 2),
     )
 
 
@@ -375,7 +397,10 @@ def update_outcomes(journal: Dict, price_map: Dict[str, pd.DataFrame]) -> int:
                 # Haqiqiy narx zaxiradan oshsa, dona soni zaxiraga sig'adigan qilib kamaytiriladi.
                 cash_ps = fill * (1 + COMMISSION_PCT)
                 risk_ps = max(fill - e["stop"], 0.01) + (fill + e["stop"]) * COMMISSION_PCT + e["stop"] * SLIPPAGE_PCT
-                fit = min(e["shares"], int(e["reserved_cash"] // cash_ps), int(e["reserved_risk"] // risk_ps))
+                if FRACTIONAL:
+                    fit = engine.floor_shares(min(e["shares"], e["reserved_cash"] / cash_ps, e["reserved_risk"] / risk_ps), True)
+                else:
+                    fit = min(e["shares"], int(e["reserved_cash"] // cash_ps), int(e["reserved_risk"] // risk_ps))
                 if fit <= 0:
                     e.update(status="cancelled", exit_reason="gap: narx zaxiradan oshdi")
                     break
@@ -383,32 +408,16 @@ def update_outcomes(journal: Dict, price_map: Dict[str, pd.DataFrame]) -> int:
                     e["planned_shares"] = e["shares"]
                     e["shares"] = fit
                 e.update(status="open", fill=round(fill, 4), fill_date=e["last_bar"], active_stop=e["stop"], held=0)
-                # Kirish kunining o'zida: avval stop (konservativ), maqsad keyingi kundan.
-                if l <= e["active_stop"]:
-                    _close(e, e["active_stop"], dt, "stop (kirish kuni)")
-                    break
-                if h >= e["breakeven"]:
-                    e["active_stop"] = max(e["active_stop"], e["fill"])
-                e["held"] = 1
-                continue
-            # open
-            if o <= e["active_stop"]:
-                _close(e, o, dt, "stop (gap)")
-                break
-            if l <= e["active_stop"]:
-                _close(e, e["active_stop"], dt, "stop" if e["active_stop"] < e["fill"] else "breakeven")
-                break
-            if o >= e["target"]:
-                _close(e, o, dt, "maqsad (gap)")
-                break
-            if h >= e["target"]:
-                _close(e, e["target"], dt, "maqsad")
-                break
-            if h >= e["breakeven"]:
-                e["active_stop"] = max(e["active_stop"], e["fill"])
-            e["held"] = e.get("held", 0) + 1
-            if e["held"] >= MAX_HOLD_DAYS:
-                _close(e, c, dt, "muddat")
+                first_day = True
+            else:
+                first_day = False
+            # Umumiy chiqish qoidalari (backtest bilan bir xil): engine.step_exit.
+            t = engine.OpenTrade(e["fill"], e["stop"], e["target"], e["breakeven"], e["active_stop"], e.get("held", 0))
+            ex = engine.step_exit(t, o, h, l, c, first_day=first_day, max_hold=MAX_HOLD_DAYS)
+            e["active_stop"], e["held"] = t.active_stop, t.held
+            if ex is not None:
+                reason = "stop (kirish kuni)" if first_day and ex[1] in ("stop", "breakeven") else ex[1]
+                _close(e, ex[0], dt, reason)
                 break
         if e.get("last_bar") != before:
             changed += 1

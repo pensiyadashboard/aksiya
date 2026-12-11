@@ -144,6 +144,22 @@ tugmani bosganingizdan keyin javob odatda 10–15 daqiqa ichida keladi (GitHub j
   Kalit yo'qolsa, shifrlangan portfel va jurnalni ochib bo'lmaydi. Kalit yo'q yoki holat buzilgan bo'lsa, bot
   hech narsani qayta ishlamaydi va holatga tegmaydi (fail-closed).
 
+## Xarajat, likvidlik va hajm sozlamalari
+
+Skaner, paper jurnal va backtest bitta dvigateldan (`engine.py`) foydalanadi. Qiymatlarni
+Settings → Secrets and variables → Actions → **Variables** bo'limida o'zgartirish mumkin
+(bo'sh bo'lsa standart ishlatiladi). Joriy qiymatlar har hisobotda "⚙️" qatorida ko'rinadi.
+
+| Variable | Ma'nosi | Standart |
+|---|---|---|
+| `MIN_COMMISSION_USD` | buyurtma boshiga minimal komissiya, $ | 0 |
+| `COMMISSION_PCT` | komissiya, % (har tomonga) | 0.1 |
+| `FRACTIONAL_SHARES` | kasr aksiya (broker qo'llasa) | false |
+| `MIN_DOLLAR_VOLUME` | 20 kunlik o'rtacha kunlik savdo hajmi, $ | 20000000 |
+| `MAX_COST_RISK_PCT` | xarajat riskning necha foizidan oshsa savdo o'tkazib yuboriladi (0 = o'chiq) | 10 |
+
+Kapital va risk foizi workflow'ni qo'lda ishga tushirishda kiritiladi.
+
 ## Paper rejim va jurnal
 
 Hozircha skaner standart bo'yicha **PAPER** rejimida ishlaydi: Telegram'dagi ro'yxat savdo tavsiyasi emas,

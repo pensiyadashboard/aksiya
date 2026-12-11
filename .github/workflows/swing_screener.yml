@@ -117,6 +117,12 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Umumiy dvigatel (repo Settings → Variables; bo'sh bo'lsa egasi tasdiqlagan standart)
+          MIN_COMMISSION_USD: ${{ vars.MIN_COMMISSION_USD }}
+          COMMISSION_PCT: ${{ vars.COMMISSION_PCT }}
+          FRACTIONAL_SHARES: ${{ vars.FRACTIONAL_SHARES }}
+          MIN_DOLLAR_VOLUME: ${{ vars.MIN_DOLLAR_VOLUME }}
+          MAX_COST_RISK_PCT: ${{ vars.MAX_COST_RISK_PCT }}
           TARGET_CHAT_ID: ${{ github.event.inputs.target_chat_id || '' }}
           CHECK_TICKER: ${{ github.event.inputs.check_ticker || '' }}
           CAPITAL: ${{ github.event.inputs.capital || '10000' }}

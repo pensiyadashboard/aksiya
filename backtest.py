@@ -39,13 +39,14 @@ import argparse
 import html
 import math
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 import requests
 
+import engine
 import scanner
 
 INDEX_TICKERS = ("SPY", "QQQ")
@@ -146,7 +147,8 @@ def regime_series(price_map: Dict[str, pd.DataFrame], dates: pd.DatetimeIndex) -
     return mult, bear
 
 
-def build_panel(price_map: Dict[str, pd.DataFrame]) -> Panel:
+def build_panel(price_map: Dict[str, pd.DataFrame], liquidity: "engine.EngineConfig" = engine.LEGACY) -> Panel:
+    """liquidity: likvidlik qoidasi (skaner bilan bitta funksiya). Standart LEGACY = eski natija."""
     spy = price_map["SPY"]
     dates = pd.DatetimeIndex(spy.index)
     spy_close = spy["Close"].astype(float)
@@ -166,9 +168,9 @@ def build_panel(price_map: Dict[str, pd.DataFrame]) -> Panel:
         sc = technical_score_series(ind, rs.fillna(0.0), dist52.fillna(0.0))
         sc2 = scanner.technical_score_v2_series(ind, rs.fillna(0.0), dist52)
         sc5 = scanner.technical_v5(ind, rs, dist52)
+        dollar_ma = (ind["Close"].astype(float) * ind["Volume"].astype(float)).rolling(20, min_periods=20).mean()
         ok = (
-            (ind["Close"] >= 10.0)
-            & (ind["VolMA20"].fillna(0.0) >= 1_000_000)
+            engine.liquid_mask(ind["Close"].astype(float), ind["VolMA20"], dollar_ma, liquidity)
             & (ind["ATR14"].fillna(0.0) > 0)
             & (dist52.fillna(-100.0) >= -25.0)
             & ind["SMA200"].notna()
@@ -234,6 +236,23 @@ class Params:
     signal_weekdays: Tuple[int, ...] = (0, 2)  # Dushanba, Chorshanba
     warmup_days: int = 260
     scoring: str = "v1"  # "v1" yoki "v2" (scanner.SCORING_MODE ga mos)
+    # 2-bosqich: umumiy dvigatel parametrlari. Standart qiymatlar eski natijani aynan takrorlaydi;
+    # haqiqiy ishga tushirish (main) ularni muhitdan (egasi tasdiqlagan standartlar) oladi.
+    min_commission: float = 0.0
+    slippage_pct: float = 0.0
+    fractional: bool = False
+    max_cost_risk: Optional[float] = None
+    risk_includes_costs: bool = False
+    # Kirish kunining shamini ham tekshirish (paper jurnal bilan bir xil). Eski kod buni o'tkazib
+    # yuborardi: kirish kunidagi stop ko'rinmasdi va muddat 1 kun kech hisoblanardi.
+    entry_day_check: bool = True
+
+    def engine_cfg(self) -> "engine.EngineConfig":
+        return engine.EngineConfig(
+            costs=engine.Costs(self.commission_pct, self.min_commission, self.slippage_pct),
+            fractional=self.fractional, max_cost_risk=self.max_cost_risk,
+            risk_includes_costs=self.risk_includes_costs,
+        )
 
 
 @dataclass
@@ -241,7 +260,7 @@ class Position:
     j: int
     ticker: str
     entry: float
-    shares: int
+    shares: float
     stop: float
     be_trigger: float
     target: float
@@ -268,7 +287,7 @@ class Trade:
     exit_date: pd.Timestamp
     entry: float
     exit: float
-    shares: int
+    shares: float
     pnl: float
     r_multiple: float
     reason: str
@@ -280,6 +299,7 @@ class Result:
     equity: pd.Series
     trades: List[Trade] = field(default_factory=list)
     spy_equity: Optional[pd.Series] = None
+    skipped: Dict[str, int] = field(default_factory=dict)
 
 
 def _open_risk(positions: List[Position]) -> float:
@@ -295,35 +315,48 @@ def simulate(panel: Panel, p: Params) -> Result:
     dates = panel.dates
     n = len(dates)
     start = min(p.warmup_days, n - 2)
+    cfg = p.engine_cfg()
+    costs = cfg.costs
+    skipped: Dict[str, int] = {}
 
-    def close_pos(pos: Position, price: float, i: int, reason: str) -> None:
+    def close_pos(pos: Position, raw_price: float, i: int, reason: str) -> None:
         nonlocal cash
-        fees = (pos.entry + price) * p.commission_pct * pos.shares
+        price = costs.sell_price(raw_price)
+        fees = costs.round_trip(pos.entry, price, pos.shares)
         pnl = (price - pos.entry) * pos.shares - fees
-        cash += price * pos.shares - price * p.commission_pct * pos.shares
+        cash += price * pos.shares - costs.commission(price, pos.shares)
         trades.append(
             Trade(pos.ticker, dates[pos.entry_idx], dates[i], pos.entry, price, pos.shares, pnl,
                   pnl / (pos.risk_ps * pos.shares) if pos.shares else 0.0, reason)
         )
 
-    def open_pos(j: int, price: float, atr: float, i: int, risk_budget: float) -> bool:
+    def open_pos(j: int, raw_price: float, atr: float, i: int, risk_budget: float) -> bool:
         nonlocal cash
-        stop = price - p.stop_atr * atr
+        price = costs.buy_price(raw_price)
+        stop = raw_price - p.stop_atr * atr
         risk_ps = max(price - stop, 0.01)
         equity_now = cash + sum(
             pos.shares * (panel.close[i - 1, pos.j] if not math.isnan(panel.close[i - 1, pos.j]) else pos.entry)
             for pos in positions
         )
         port_risk_left = equity_now * p.max_portfolio_risk_pct * panel.regime_mult[i - 1] - _open_risk(positions)
-        shares = int(min(risk_budget, max(port_risk_left, 0.0)) // risk_ps)
-        shares = min(shares, int(cash // (price * (1 + p.commission_pct))))
+        shares, why = engine.size_position(price, price - risk_ps, min(risk_budget, max(port_risk_left, 0.0)), cash, cfg)
         if shares <= 0:
+            if why and "xarajat" in why:
+                skipped["xarajat/risk"] = skipped.get("xarajat/risk", 0) + 1
             return False
-        cash -= price * shares * (1 + p.commission_pct)
-        positions.append(
-            Position(j, panel.tickers[j], price, shares, stop, price + p.be_atr * atr,
-                     price + p.target_atr * atr, i, risk_ps, active_stop=stop)
-        )
+        cash -= price * shares + costs.commission(price, shares)
+        pos = Position(j, panel.tickers[j], price, shares, stop, raw_price + p.be_atr * atr,
+                       raw_price + p.target_atr * atr, i, risk_ps, active_stop=stop)
+        if p.entry_day_check:
+            t = engine.OpenTrade(pos.entry, pos.stop, pos.target, pos.be_trigger, pos.active_stop, 0)
+            ex = engine.step_exit(t, panel.open[i, j], panel.high[i, j], panel.low[i, j], panel.close[i, j],
+                                  first_day=True, max_hold=p.max_hold_days, last_bar=i == n - 1)
+            pos.active_stop, pos.days_held = t.active_stop, t.held
+            if ex is not None:
+                close_pos(pos, ex[0], i, ex[1] + (" (kirish kuni)" if ex[1] in ("stop", "breakeven") else ""))
+                return True
+        positions.append(pos)
         return True
 
     for i in range(n):
@@ -335,24 +368,12 @@ def simulate(panel: Panel, p: Params) -> Result:
                 if math.isnan(c):
                     still.append(pos)
                     continue
-                first_day = pos.entry_idx == i
-                if not first_day and o <= pos.active_stop:
-                    close_pos(pos, o, i, "stop (gap)")
-                    continue
-                if l <= pos.active_stop:
-                    close_pos(pos, pos.active_stop, i, "stop" if pos.active_stop < pos.entry else "breakeven")
-                    continue
-                if not first_day and o >= pos.target:
-                    close_pos(pos, o, i, "maqsad (gap)")
-                    continue
-                if not first_day and h >= pos.target:
-                    close_pos(pos, pos.target, i, "maqsad")
-                    continue
-                if h >= pos.be_trigger:
-                    pos.active_stop = max(pos.active_stop, pos.entry)
-                pos.days_held += 1
-                if pos.days_held >= p.max_hold_days or i == n - 1:
-                    close_pos(pos, c, i, "muddat")
+                t = engine.OpenTrade(pos.entry, pos.stop, pos.target, pos.be_trigger, pos.active_stop, pos.days_held)
+                ex = engine.step_exit(t, o, h, l, c, first_day=pos.entry_idx == i, max_hold=p.max_hold_days,
+                                      last_bar=i == n - 1)
+                pos.active_stop, pos.days_held = t.active_stop, t.held
+                if ex is not None:
+                    close_pos(pos, ex[0], i, ex[1])
                     continue
                 still.append(pos)
             positions = still
@@ -360,9 +381,8 @@ def simulate(panel: Panel, p: Params) -> Result:
             # 2) Limit buyurtmalar
             keep: List[Pending] = []
             for od in pending:
-                o, l = panel.open[i, od.j], panel.low[i, od.j]
-                if not math.isnan(l) and l <= od.limit:
-                    fill = min(o, od.limit) if not math.isnan(o) else od.limit
+                fill = engine.limit_fill(od.limit, panel.open[i, od.j], panel.low[i, od.j])
+                if fill is not None:
                     open_pos(od.j, fill, od.atr, i, od.shares_budget_risk)
                 elif i - od.created_idx < p.limit_valid_days:
                     keep.append(od)
@@ -401,7 +421,7 @@ def simulate(panel: Panel, p: Params) -> Result:
     equity = pd.Series(equity_vals, index=dates)
     spy = pd.Series(panel.spy_close, index=dates)
     spy_eq = p.capital * spy / spy.iloc[start]
-    return Result(p, equity.iloc[start:], trades, spy_eq.iloc[start:])
+    return Result(p, equity.iloc[start:], trades, spy_eq.iloc[start:], skipped)
 
 
 # --------------------------------------------------------------------------- #
@@ -577,7 +597,9 @@ def main() -> None:
     ap.add_argument("--capital", type=float, default=float(os.getenv("CAPITAL", "10000")))
     ap.add_argument("--risk-pct", type=float, default=float(os.getenv("RISK_PCT", "1.5")))
     ap.add_argument("--max-portfolio-risk", type=float, default=float(os.getenv("MAX_PORTFOLIO_RISK_PCT", "6")))
-    ap.add_argument("--commission-pct", type=float, default=float(os.getenv("BT_COMMISSION_PCT", "0.1")))
+    ap.add_argument("--commission-pct", type=float, default=float(os.getenv("BT_COMMISSION_PCT") or os.getenv("COMMISSION_PCT") or "0.1"))
+    ap.add_argument("--legacy-engine", action="store_true",
+                    help="Eski qoidalar: dona bo'yicha likvidlik, xarajat/risk tekshiruvisiz (taqqoslash uchun)")
     ap.add_argument("--grid", action="store_true", help="MIN_SCORE 60..80 ni solishtirish")
     ap.add_argument("--scoring", default=os.getenv("SCORING", "v1"), choices=["v1", "v2", "v5"])
     ap.add_argument("--compare", action="store_true", help="v1 va v2 ball tizimlarini solishtirish")
@@ -602,9 +624,19 @@ def main() -> None:
         commission_pct=args.commission_pct / 100.0,
         scoring=args.scoring,
     )
-    panel = build_panel(price_map)
+    if args.legacy_engine:
+        cfg = engine.LEGACY
+        params = replace(params, entry_day_check=False)
+    else:
+        cfg = engine.EngineConfig.from_env(commission_env="BT_COMMISSION_PCT", slippage_env="BT_SLIPPAGE_PCT")
+        params = replace(params, min_commission=cfg.costs.min_commission, slippage_pct=cfg.costs.slippage_pct,
+                         fractional=cfg.fractional, max_cost_risk=cfg.max_cost_risk, risk_includes_costs=True)
+    panel = build_panel(price_map, cfg)
     res = simulate(panel, params)
-    report = format_report(res, label) + "\n\n" + effective_params_text(params, min_src)
+    report = (format_report(res, label) + "\n\n" + effective_params_text(params, min_src)
+              + "\nDvigatel: " + ("ESKI (taqqoslash)" if args.legacy_engine else cfg.describe()))
+    if res.skipped:
+        report += "\nO'tkazib yuborilgan savdolar: " + ", ".join(f"{k} {v}" for k, v in res.skipped.items())
     if args.compare:
         report += "\n\nV1/V2/V5 FAQAT TEXNIK SOLISHTIRISH (fundamental/news/halal tarixiy filtrlari yo‘q):\n" + compare_report(panel, params)
     if args.grid:
