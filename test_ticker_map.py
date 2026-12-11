@@ -69,3 +69,14 @@ def test_wiki_constituents_parses_table():
                       "Security": ["Berkshire"] + ["x"] * 450, "Date added": ["2010-02-16"] * 451})
     w = tm.wiki_constituents([pd.DataFrame({"a": [1]}), t])
     assert w["BRK-B"] == ("Berkshire", pd.Timestamp("2010-02-16"))
+
+
+def test_chain_candidate_found_via_known_rename():
+    dates, sets = tm.membership_sets(b'date,tickers\n2018-01-02,"X,HCP"\n2019-11-05,"X,PEAK"\n2024-03-04,"X,DOC"\n')
+    wiki = {"DOC": ("Healthpeak", pd.Timestamp("2008-03-31")), "X": ("x", pd.Timestamp("2000-01-01"))}
+    have = {"X", "DOC"}
+    first = tm.rename_candidates(tm.swap_events(dates, sets), have, wiki)
+    assert first[["old", "new"]].values.tolist() == [["PEAK", "DOC"]]
+    known = pd.DataFrame({"old": ["PEAK"], "new": ["DOC"], "date": [pd.Timestamp("2024-03-04")]})
+    second = tm.rename_candidates(tm.swap_events(dates, sets), have, wiki, known=known)
+    assert second[["old", "new", "status"]].values.tolist() == [["HCP", "PEAK", "ok"]]

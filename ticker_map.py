@@ -63,22 +63,34 @@ def wiki_constituents(tables: List[pd.DataFrame]) -> Dict[str, Tuple[str, pd.Tim
     raise ValueError("Wikipedia jadvalida Symbol / Date added topilmadi")
 
 
+def resolve(t: str, alias: Dict[str, str]) -> str:
+    seen = set()
+    while t in alias and t not in seen:
+        seen.add(t); t = alias[t]
+    return t
+
+
 def rename_candidates(events, have_price: set, wiki: Dict[str, Tuple[str, pd.Timestamp]],
-                      min_gap_days: int = MIN_GAP_DAYS) -> pd.DataFrame:
+                      min_gap_days: int = MIN_GAP_DAYS, known: Optional[pd.DataFrame] = None) -> pd.DataFrame:
     """Bir sanada narxsiz chiqqan eski tiker(lar) va qoidaga mos kirgan yangi tiker(lar). Faqat bittaga-bitta
     bo'lsa "ok"; aks holda hamma juftlar "ambiguous" (qo'lda ko'rib chiqiladi, avtomatik ishlatilmaydi)."""
+    # known — allaqachon ko'rib chiqilgan o'zgarishlar: zanjir (HCP -> PEAK -> DOC) uchun oraliq belgilar
+    # "narxi bor" deb, bugungi belgisi orqali tekshiriladi; ular qayta nomzod qilinmaydi.
+    alias = {} if known is None or known.empty else dict(zip(known["old"], known["new"]))
+    priced = lambda t: resolve(t, alias) in have_price  # noqa: E731
+    w = lambda t: wiki.get(resolve(t, alias))  # noqa: E731
     rows = []
     for d, rem, add in events:
-        olds = sorted(t for t in rem if t not in have_price)
-        news = sorted(t for t in add if t in have_price and t in wiki and pd.notna(wiki[t][1])
-                      and wiki[t][1] <= d - pd.Timedelta(days=min_gap_days))
+        olds = sorted(t for t in rem if not priced(t))
+        news = sorted(t for t in add if priced(t) and w(t) is not None and pd.notna(w(t)[1])
+                      and w(t)[1] <= d - pd.Timedelta(days=min_gap_days))
         if not olds or not news:
             continue
         status = "ok" if len(olds) == 1 and len(news) == 1 else "ambiguous"
         for old in olds:
             for new in news:
-                rows.append({"old": old, "new": new, "date": d.date().isoformat(), "name": wiki[new][0],
-                             "date_added": wiki[new][1].date().isoformat(), "status": status})
+                rows.append({"old": old, "new": new, "date": d.date().isoformat(), "name": w(new)[0],
+                             "date_added": w(new)[1].date().isoformat(), "status": status})
     return pd.DataFrame(rows, columns=["old", "new", "date", "name", "date_added", "status"])
 
 
@@ -133,14 +145,14 @@ def main(argv=None):
         html = requests.get(WIKI_URL, headers=HTTP_HEADERS, timeout=20).content
     open(os.path.join(a.out, "wiki_sp500.html"), "wb").write(html)
     wiki = wiki_constituents(pd.read_html(io.BytesIO(html)))
-    cand = rename_candidates(swap_events(dates, sets, start), have, wiki)
+    rn = load_renames(a.renames) if a.renames else None
+    cand = rename_candidates(swap_events(dates, sets, start), have, wiki, known=rn)
     cand.to_csv(os.path.join(a.out, "rename_candidates.csv"), index=False)
     L = ["# Tiker nomi o'zgarishlari xaritasi (nomzodlar)", "",
          f"- Narx sha256 `{sha[:16]}…`, a'zolik sha256 `{hashlib.sha256(raw).hexdigest()[:16]}…`, "
          f"Wikipedia sahifa sha256 `{hashlib.sha256(html).hexdigest()[:16]}…`; oyna {pd.Timestamp(start).date()} dan", "",
          f"- Qamrov (xaritasiz): {coverage(dates, sets, have, start)}"]
-    if a.renames:
-        rn = load_renames(a.renames)
+    if rn is not None:
         L.append(f"- Qamrov (xarita bilan, {len(rn)} ta o'zgarish): {coverage(dates, apply_renames(dates, sets, rn), have, start)}")
     L += ["", f"Nomzodlar: {len(cand)} (ok {int((cand['status'] == 'ok').sum())}, ambiguous {int((cand['status'] == 'ambiguous').sum())})", "",
           "```csv", cand.to_csv(index=False).strip(), "```"]

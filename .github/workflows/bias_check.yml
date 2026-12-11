@@ -34,7 +34,9 @@ jobs:
           curl -sfL -o sp500_hist.csv "https://raw.githubusercontent.com/fja05680/sp500/master/S%26P%20500%20Historical%20Components%20%26%20Changes%20(Updated).csv"
           echo "36326709d46d6cd25834de5df457b16f5f96fad3a06b9beac28f7b88aa0b0d54  sp500_hist.csv" | sha256sum -c -
       - name: Sinov
-        run: python -u bias_check.py --data frozen/prices.csv.gz --membership sp500_hist.csv --out bias_out
+        run: |
+          if [ -f research/ticker_renames.csv ]; then R="--renames research/ticker_renames.csv"; fi
+          python -u bias_check.py --data frozen/prices.csv.gz --membership sp500_hist.csv --out bias_out $R
       - uses: actions/upload-artifact@v4
         if: always()
         with:
