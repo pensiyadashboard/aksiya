@@ -436,45 +436,69 @@ def quick_backtest(df: pd.DataFrame, max_hold_days: int = 15) -> Tuple[float, fl
     return wr, pf, len(r_results)
 
 
-def download_prices_batched(tickers: List[str], chunk_size: int = 80) -> Dict[str, pd.DataFrame]:
+def _split_download(raw: pd.DataFrame, batch: List[str], min_rows: int) -> Dict[str, pd.DataFrame]:
+    """yf.download natijasini {ticker: OHLCV} ga ajratadi."""
+    cols = ["Open", "High", "Low", "Close", "Volume"]
+    out: Dict[str, pd.DataFrame] = {}
+    if len(batch) == 1:
+        t = batch[0]
+        frame = raw
+        if isinstance(frame.columns, pd.MultiIndex):
+            # Yangi yfinance bitta tiker uchun ham (Ticker, Price) ko'rinishida qaytaradi.
+            lvl = 0 if "Close" in set(frame.columns.get_level_values(0)) else 1
+            frame = frame.copy()
+            frame.columns = frame.columns.get_level_values(lvl)
+        if set(cols).issubset(set(frame.columns)):
+            df = frame[cols].dropna()
+            if len(df) >= min_rows:
+                out[t] = df
+        return out
+
+    avail = set(raw.columns.get_level_values(0))
+    for t in batch:
+        if t not in avail:
+            continue
+        sub = raw[t]
+        if set(cols).issubset(set(sub.columns)):
+            df = sub[cols].dropna()
+            if len(df) >= min_rows:
+                out[t] = df
+    return out
+
+
+def download_prices_batched(
+    tickers: List[str],
+    chunk_size: int = 80,
+    period: str = "18mo",
+    min_rows: int = 205,
+    attempts: int = 2,
+) -> Dict[str, pd.DataFrame]:
     import yfinance as yf
 
     price_map: Dict[str, pd.DataFrame] = {}
     for start in range(0, len(tickers), chunk_size):
         batch = tickers[start : start + chunk_size]
         print(f"Yuklanmoqda: {start + 1}..{min(start + chunk_size, len(tickers))} / {len(tickers)}")
-        try:
-            raw = yf.download(
-                batch,
-                period="18mo",
-                interval="1d",
-                group_by="ticker",
-                auto_adjust=True,
-                threads=True,
-                progress=False,
-            )
-            if raw is None or raw.empty:
-                continue
-
-            if len(batch) == 1:
-                t = batch[0]
-                if isinstance(raw.columns, pd.MultiIndex):
-                    raw.columns = raw.columns.get_level_values(0)
-                df = raw[["Open", "High", "Low", "Close", "Volume"]].dropna()
-                if len(df) >= 205:
-                    price_map[t] = df
-            else:
-                avail = set(raw.columns.get_level_values(0))
-                for t in batch:
-                    if t not in avail:
-                        continue
-                    sub = raw[t]
-                    if {"Open", "High", "Low", "Close", "Volume"}.issubset(set(sub.columns)):
-                        df = sub[["Open", "High", "Low", "Close", "Volume"]].dropna()
-                        if len(df) >= 205:
-                            price_map[t] = df
-        except Exception as e:
-            print(f"Paket xatosi ({start}): {e}")
+        for attempt in range(attempts):
+            try:
+                raw = yf.download(
+                    batch,
+                    period=period,
+                    interval="1d",
+                    group_by="ticker",
+                    auto_adjust=True,
+                    threads=True,
+                    progress=False,
+                )
+                got = _split_download(raw, batch, min_rows) if raw is not None and not raw.empty else {}
+                price_map.update(got)
+                # Paketning yarmidan kami kelsa (odatda rate-limit), bir marta qayta urinamiz.
+                if len(got) >= len(batch) * 0.5 or attempt == attempts - 1:
+                    break
+                print(f"Paket ({start}) to'liq kelmadi: {len(got)}/{len(batch)}, qayta urinilmoqda...")
+            except Exception as e:  # noqa: BLE001
+                print(f"Paket xatosi ({start}): {e}")
+            time.sleep(5.0 * (attempt + 1))
     return price_map
 
 
