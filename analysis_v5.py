@@ -99,22 +99,74 @@ def halal_status(ticker):
     except (ValueError,TypeError,KeyError,AttributeError): pass
     return "Noma’lum"
 
-def news_context(ticker):
-    import yfinance as yf
-    titles=[]
+NEWS_CACHE = {}  # ticker -> 7 kunlik sarlavhalar (Gemini qayta so'ramasligi uchun)
+NEWS_BAD = r"\b(fraud|bankruptcy|investigation|recall|downgrade|cuts guidance|profit warning|offering)\b"
+NEWS_GOOD = r"\b(raises guidance|upgrade|beats estimates|new contract)\b"
+
+
+def classify_news(items, now=None):
+    """yfinance news ro'yxatidan (ball, izoh, holat, sarlavhalar). Holat: ok | empty | error.
+
+    Ro'yxat tartibiga ishonilmaydi: barcha elementlar (maks. 100) sanasi bo'yicha saralanadi va
+    7 kunlik eng yangi 10 ta sarlavha olinadi. Formati buzilgan element bo'lsa — error (fail-closed).
+    Muvaffaqiyatli, lekin 7 kunda sanali sarlavhasi yo'q feed = "empty" (neytral 50), xavfsizlik isboti emas.
+    """
+    now = now or datetime.now(timezone.utc)
+    if items is None:
+        items = []
+    if not isinstance(items, list):
+        return 50.0, f"yangilik formati noto'g'ri ({type(items).__name__})", "error", []
+    dated = []
+    for item in items[:100]:
+        if not isinstance(item, dict):
+            return 50.0, "yangilik elementi formati noto'g'ri", "error", []
+        content = item.get("content")
+        if content is not None and not isinstance(content, dict):
+            return 50.0, "yangilik elementi formati noto'g'ri", "error", []
+        x = content or item
+        stamp = x.get("pubDate") or x.get("providerPublishTime")
+        title = x.get("title")
+        if title is not None and not isinstance(title, str):
+            return 50.0, "yangilik sarlavhasi formati noto'g'ri", "error", []
+        try:
+            dt = datetime.fromtimestamp(stamp, timezone.utc) if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) else datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+        except (ValueError, TypeError, OverflowError, OSError):
+            continue  # sanasiz element hisobga olinmaydi
+        age = (now - dt).total_seconds() / 86400
+        if 0 <= age <= 7 and title and title.strip():
+            dated.append((dt, title.strip()))
+    dated.sort(key=lambda p: p[0], reverse=True)
+    titles = [t for _, t in dated[:10]]
+    if not titles:
+        return 50.0, "7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)", "empty", titles
+    text = " ".join(titles).lower()
+    bad = bool(re.search(NEWS_BAD, text))
+    good = bool(re.search(NEWS_GOOD, text))
+    return (25.0 if bad else 65.0 if good else 50.0), f"{len(titles)} sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas", "ok", titles
+
+
+def news_context(ticker, fetch=None):
+    """(ball, izoh, holat). Holat: ok | empty | error.
+
+    error = yangilikni olib bo'lmadi: noma'lum, signal faqat kuzatuv (bo'sh feed bilan aralashtirilmaydi).
+    """
     try:
-        for item in (yf.Ticker(ticker).news or [])[:10]:
-            x=item.get("content") or item
-            stamp=x.get("pubDate") or x.get("providerPublishTime")
-            try:
-                dt=datetime.fromtimestamp(stamp,timezone.utc) if isinstance(stamp,(int,float)) else datetime.fromisoformat(str(stamp).replace("Z","+00:00"))
-                if dt.tzinfo is None: dt=dt.replace(tzinfo=timezone.utc)
-            except (ValueError,TypeError,OverflowError): continue
-            age=(datetime.now(timezone.utc)-dt).total_seconds()/86400
-            if 0<=age<=7 and x.get("title"): titles.append(str(x["title"]))
-    except Exception: pass
-    if not titles: return 50., "7 kunlik sanali sarlavha yo‘q", False
-    text=" ".join(titles).lower()
-    bad=bool(re.search(r"\b(fraud|bankruptcy|investigation|recall|downgrade|cuts guidance|profit warning|offering)\b",text))
-    good=bool(re.search(r"\b(raises guidance|upgrade|beats estimates|new contract)\b",text))
-    return (25. if bad else 65. if good else 50.),f"{len(titles)} sanali sarlavha; kalit-so‘z filtri, mustaqil tasdiq emas",True
+        if fetch is None:
+            import yfinance as yf
+            items = yf.Ticker(ticker).news
+        else:
+            items = fetch(ticker)
+        if items is not None and not isinstance(items, list):
+            raise TypeError(f"kutilmagan format: {type(items).__name__}")
+    except Exception as e:  # noqa: BLE001 - tarmoq/format xatosi: noma'lum
+        return 50.0, f"yangilik olinmadi ({type(e).__name__})", "error"
+    try:
+        score, note, status, titles = classify_news(items or [])
+    except Exception as e:  # noqa: BLE001 - kutilmagan format: noma'lum, yiqilmaydi
+        return 50.0, f"yangilik formati noto'g'ri ({type(e).__name__})", "error"
+    if status == "error":
+        return score, note, status
+    NEWS_CACHE[ticker] = titles
+    return score, note, status
