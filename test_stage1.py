@@ -237,13 +237,13 @@ def test_context_corrupt_journal_blocks_paper_orders(monkeypatch, tmp_path):
     assert c[0].shares == 0
 
 
-def test_paper_mode_hides_buy_buttons():
+def test_no_buy_buttons_in_any_mode():
+    # Faqat chiquvchi rejim: callback tugmalari hech qaysi rejimda yo'q (kiruvchini webhook oladi).
     r = _cand("A")
     r.signal = "KUCHLI KIRISH"
-    kb_live = scanner.build_inline_keyboard([r], allow_buy=True)
-    kb_paper = scanner.build_inline_keyboard([r], allow_buy=False)
-    has_buy = lambda kb: any(b.get("callback_data", "").startswith("buy:") for row in kb["inline_keyboard"] for b in row)
-    assert has_buy(kb_live) and not has_buy(kb_paper)
+    for allow in (True, False):
+        kb = scanner.build_inline_keyboard([r], allow_buy=allow)
+        assert not any("callback_data" in b for row in kb["inline_keyboard"] for b in row)
 
 
 # --------------------------------------------------------------------------- #

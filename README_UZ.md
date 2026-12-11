@@ -124,16 +124,17 @@ Telegram'ga yuborish uchun `TELEGRAM_BOT_TOKEN` va `TELEGRAM_CHAT_ID` muhit o'zg
 
 ---
 
-## «📥 Olindi» tugmalari va portfel boti
+## Telegram: faqat chiquvchi hisobotlar
 
-Hisobot ostidagi «📥 TICKER olindi» tugmalarini `.github/workflows/telegram_bot.yml` qayta ishlaydi.
-GitHub Actions doimiy server emas, shuning uchun bot **har 10 daqiqada** bir marta ishga tushadi:
-tugmani bosganingizdan keyin javob odatda 10–15 daqiqa ichida keladi (GitHub jadvali ba'zan kechikadi).
+Bot tokenining kiruvchi xabarlarini (buyruqlar, tugma bosishlar) boshqa xizmat **webhook** orqali qabul qiladi.
+Shuning uchun aksiya Telegram'dan hech narsa o'qimaydi va webhookka tegmaydi: `getUpdates`, `setWebhook`,
+`deleteWebhook` kodda taqiqlangan. Hisobotlarda faqat grafik havolalari bor, «Olindi» tugmalari va buyruqlar yo'q.
 
-- Tugma bosilsa: savdo portfelga yoziladi, tugma «✅ TICKER olindi» ga o'zgaradi va tasdiq xabari keladi.
-- Ochiq savdolar narxi har safar tekshiriladi: 🛡 Stopni nolga surish, 🎯 Maqsad yoki 🛑 Stop-Loss darajasiga yetsa, bir martalik xabar keladi.
-- Buyruqlar: `/portfel`, `/sotildi NVDA`, `/narx NVDA 182.40` (haqiqiy kirish narxingiz), `/yordam`.
-- Faqat `TELEGRAM_CHAT_ID` dagi chat(lar)dan kelgan bosishlar qabul qilinadi.
+- Skaner hisobotlari jadval bo'yicha yuboriladi (o'zgarmagan).
+- `.github/workflows/telegram_bot.yml` ("Telegram narx ogohlantirishlari") bozor soatlarida har 30 daqiqada ishlaydi.
+  Shifrlangan holatda kuzatilayotgan pozitsiya bo'lsa, yopilgan 5 daqiqalik shamlar bo'yicha 🛡 / 🎯 / 🛑
+  darajalarga yetganda bir martalik xabar yuboradi. Bu broker ijrosi emas va kechikishi mumkin.
+- Holat yo'q va `init_state` so'ralmagan bo'lsa, bot hech narsa yaratmaydi va yashil tugaydi.
 - Portfel holati GitHub Actions keshida **shifrlangan** holda saqlanadi (AES-256-GCM, `bot_state/state.enc`).
   Public repoda kesh begonalarga ko'rinishi mumkin, shuning uchun ochiq matn keshga tushmaydi. Eski ochiq
   `state.json` birinchi ishga tushishda shifrlanadi, eski ochiq keshlar o'chiriladi. Oxirgi 5 nusxa zaxira sifatida qoladi.
@@ -157,7 +158,7 @@ Hozircha skaner standart bo'yicha **PAPER** rejimida ishlaydi: Telegram'dagi ro'
 - jurnal shifrlangan holda keshda saqlanadi, CSV nusxasi Telegram'ga yuboriladi.
 
 LIVE rejim 4-bosqich (qabul mezoni + kamida 3 oylik paper natija) egasi tomonidan tasdiqlanmaguncha **kodda
-qulflangan**: `TRADING_MODE=live` ham PAPER bo'lib qoladi, eski «Olindi» tugmalari portfelga yozmaydi.
+qulflangan**: `TRADING_MODE=live` ham PAPER bo'lib qoladi, eski xabarlardagi «Olindi» tugmalari ham portfelga yozmaydi.
 
 ### Birinchi ishga tushirish va tiklash
 - Holat yoki jurnal fayli yo'qligi hech qachon jim "bo'sh portfel" deb hisoblanmaydi.

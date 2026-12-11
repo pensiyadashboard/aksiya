@@ -1279,7 +1279,8 @@ def build_telegram_messages(
         "kuzatiladi va natijasi jurnalga yoziladi (keyingi ochilish narxi, stop, maqsad, komissiya).</i>"
     ) if paper else (
         "\n\n━━━━━━━━━━━━━━━\n<i>💡 Qoida: Narx 🛡 Stopni nolga surish darajasiga yetganda Stop-Loss ni "
-        "kirish narxingizga ko'taring. Savdo ochsangiz, pastdagi «📥 Olindi» tugmasini bosing (bot ~10 daqiqa ichida javob beradi, /portfel — ochiq savdolar).</i>"
+        "kirish narxingizga ko'taring. Stop-Loss buyrug'ini brokeringizda qo'ying. Bot faqat hisobot yuboradi, "
+        "buyruq va tugma bosishlarni qabul qilmaydi.</i>"
     )
 
     messages: List[str] = []
@@ -1308,15 +1309,8 @@ def build_inline_keyboard(top_results: List[CandidateResult], allow_buy: bool = 
     for i in range(0, len(top_buttons), 3):
         rows.append(top_buttons[i : i + 3])
 
-    buy_buttons = []
-    for r in (top_results[:10] if allow_buy else []):
-        if r.shares <= 0 or (SCORING_MODE == "v5" and r.signal != "KUCHLI KIRISH"):
-            continue
-        cb = f"buy:{r.ticker}:{(r.entry_price or r.close):.2f}:{r.stop_loss:.2f}:{r.take_profit:.2f}:{r.shares}"
-        if len(cb.encode("utf-8")) <= 64:
-            buy_buttons.append({"text": f"📥 {r.ticker} olindi", "callback_data": cb})
-    for i in range(0, len(buy_buttons), 2):
-        rows.append(buy_buttons[i : i + 2])
+    # Faqat chiquvchi rejim: callback tugmalari YO'Q (bosishlar boshqa xizmatning webhookiga ketadi).
+    # allow_buy e'tiborsiz qoldiriladi; faqat tashqi URL tugmalari.
     return {"inline_keyboard": rows}
 
 
