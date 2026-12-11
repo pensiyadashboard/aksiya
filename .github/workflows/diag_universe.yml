@@ -16,7 +16,7 @@ jobs:
       - run: |
           python - <<'PY'
           import io, requests, pandas as pd, scanner
-          for name, url in (("NDX","https://en.wikipedia.org/wiki/Nasdaq-100"),("SP500","https://en.wikipedia.org/wiki/List_of_S%26P_500_companies")):
+          for name, url in (("NDX-list","https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies"),("NDX-list2","https://en.wikipedia.org/wiki/List_of_Nasdaq-100_companies"),("SP400","https://en.wikipedia.org/wiki/List_of_S%26P_400_companies")):
               r = requests.get(url, headers=scanner.HTTP_HEADERS, timeout=20)
               print(name, r.status_code, len(r.text))
               for i, t in enumerate(pd.read_html(io.StringIO(r.text))):
