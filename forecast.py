@@ -9,6 +9,7 @@ Har ishga tushishda:
 Usullar (qoidalar horizon_study.py bilan bir xil, natijaga qarab o'zgartirilmaydi):
   texnik    — botning V5 texnik balli (≥65, 52h maksimumdan ≤25% past)
   momentum  — SMA200 ustida, 12-1 oy momentum
+  mom6_1    — SMA200 ustida, 6-1 oy momentum (retro_h15.py, 2026-12-11 dan qo'shildi)
   qaytish   — o'sish tendensiyasida, oxirgi 5 kunda eng ko'p tushgan
   tasodifiy — o'sha ruxsat etilgan to'plamdan tasodifiy 5 ta (baza)
 Jurnal AES-GCM bilan shifrlanadi (STATE_KEY), ochiq repoga tushmaydi.
@@ -29,7 +30,7 @@ import horizon_study as hs
 H = 15
 TOP = 5
 COST = hs.COST
-METHODS = ["texnik", "momentum", "qaytish", "tasodifiy"]
+METHODS = ["texnik", "momentum", "mom6_1", "qaytish", "tasodifiy"]
 STOP_ATR, TARGET_ATR = 2.0, 4.0
 JOURNAL_PATH = os.getenv("FORECAST_JOURNAL_PATH", "forecast_state/journal.enc")
 
@@ -49,6 +50,8 @@ def method_scores(p: "hs.Panel", pm: Dict[str, pd.DataFrame]) -> Dict[str, pd.Se
         "momentum": hs.scores_long(p).iloc[last],
         "qaytish": hs.scores_short(p).iloc[last],
     }
+    import retro_h15
+    out["mom6_1"] = retro_h15.cand_scores(p)["mom6_1"].iloc[last]
     out["tasodifiy"] = p.eligible.iloc[last].astype(float).where(p.eligible.iloc[last])
     return {k: v.dropna() for k, v in out.items()}
 
