@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Maxfiy kalitlar
+.env
+.env.*
+
+# Skrinner natijalari
+swing_top10_natija.csv
+*.csv
+
+# Tizim va muharrir fayllari
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
