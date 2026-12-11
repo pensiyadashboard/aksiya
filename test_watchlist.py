@@ -194,3 +194,12 @@ def test_huge_single_diagnostic_is_split_safely():
 def test_worst_case_escaping_stays_under_telegram_limit():
     out = messages([stock("AAA", decision_reason="&" * 5000)])
     assert all(len(m) <= 4096 for m in out)
+
+
+def test_continuation_identifies_ticker_across_message_boundary():
+    out = messages([stock("AAA", decision_reason="&" * 5000 + "LAST_RISK")])
+    risk_msgs = [m for m in out if "Batafsil diagnostika" in m]
+    assert len(risk_msgs) > 1
+    assert all("<b>AAA:</b>" in m for m in risk_msgs)
+    assert "LAST_RISK" in "".join(out)
+    assert all(len(m) <= 3500 for m in out)
