@@ -157,3 +157,14 @@ def test_source_status_and_price_coverage_are_both_required():
     assert not watchlist.verified_source_coverage(
         {"sources": {"NASDAQ-100": "ok (101)"}, "fallback": True}, 101, 100
     )
+
+
+def test_blocked_message_explains_coverage():
+    out = "\n".join(messages([], scanned=400, expected=518, universe_complete=False))
+    assert "400/518" in out and "90%" in out
+
+
+def test_full_risk_tail_and_pf_disclosure():
+    out = "\n".join(messages([stock("AAA", decision_reason="Majburiy filtrlar o'tdi; " + "risk " * 200 + "FINAL_RISK")]))
+    assert "FINAL_RISK" in out and "tarixiy PF" in out
+    assert "Majburiy filtrlar o'tdi" not in out
