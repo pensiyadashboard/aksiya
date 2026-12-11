@@ -113,7 +113,7 @@ def assess_evidence(candidate: Any, *, asof: Optional[date] = None,
     complete = current and fund and news and market and universe_complete
     if complete:
         tier = "DATA_COMPLETE"
-    elif not current or not fund or not market or not universe_complete or news_status == "error":
+    elif not current or not fund or not market or not universe_complete or not news:
         tier = "INSUFFICIENT"
     else:
         tier = "RESEARCH_ONLY"
