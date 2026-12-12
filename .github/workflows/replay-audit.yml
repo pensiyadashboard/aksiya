@@ -1,0 +1,28 @@
+name: Audit historical leaders
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        default: '48962660457'
+        type: string
+  push:
+    paths: [.github/workflows/replay-audit.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: radar
+          run-id: ${{ inputs.source_run || '48962660457' }}
+          github-token: ${{ github.token }}
+      - run: |
+          python - <<'PY'
+          import csv
+          rows=list(csv.DictReader(open('radar-paired.csv')))
+          for h in ('3','5','10','15'):
+              print(min((r for r in rows if r['days']==h),key=lambda r:float(r['old_net'])))
+          PY
