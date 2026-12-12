@@ -3,7 +3,7 @@
 Natijadan oldin savdo sanasini tekshiring. Bu avtomatik buyurtma emas.
 
 ~~~
-AQSh • 2026-12-11 • 5358/5360 • SPY 20 kun -6.8%
+AQSh • 2026-12-11 • 5357/5360 • SPY 20 kun -6.8%
 STRATEGIYALAR • KUZATUV • xarid signali emas
 Kamida 20 faol davr, o‘rtacha sof natija musbat va tanlamadan yuqori. Har muddatda 3 tagacha nom.
 
@@ -33,9 +33,9 @@ Sinov: 2 yil, xarajat 0.20%, joriy listing tarkibi.
 MUDDAT SINOVI • avvalgi → yangi
 V5 dan oldingi birinchi nomzod. Ikkala usul uchun bir xil sanalar, keyingi ochilishdan muddat oxirigacha, xarajat 0.20%.
 Faqat o‘sha kuni mavjud narx va hajm. Joriy birja ro‘yxati ishlatilgan. Fundamental filtrlar va stoplar bu sinovga kirmaydi.
-3 kun • Hajm va 2 kunlik narx harakati • 92 davr • sof -1.34% → +0.03% • foydali 45.7% → 52.2% • eng yomon -90.71% → -17.51% • avvalgi tartib
-5 kun • 5 kunlik o‘sish va hajm • 83 davr • sof -0.02% → -0.74% • foydali 45.8% → 39.8% • eng yomon -9.01% → -15.70% • avvalgi tartib
-10 kun • 10 va 60 kunlik trend, past tebranish • 48 davr • sof -1.11% → -0.90% • foydali 47.9% → 45.8% • eng yomon -21.99% → -20.40% • avvalgi tartib
+3 kun • Hajm va 2 kunlik narx harakati • 93 davr • sof +0.09% → +0.09% • foydali 48.4% → 51.6% • eng yomon -17.51% → -17.51% • avvalgi tartib
+5 kun • 5 kunlik o‘sish va hajm • 83 davr • sof -0.09% → -0.78% • foydali 44.6% → 39.8% • eng yomon -9.01% → -15.70% • avvalgi tartib
+10 kun • 10 va 60 kunlik trend, past tebranish • 48 davr • sof -1.57% → -1.51% • foydali 45.8% → 43.8% • eng yomon -21.99% → -21.91% • avvalgi tartib
 15 kun • 60 kunlik trend va past tebranish • 31 davr • sof -0.57% → -0.65% • foydali 41.9% → 51.6% • eng yomon -11.90% → -12.15% • avvalgi tartib
 
 V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi
@@ -50,10 +50,10 @@ V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi
 3 kun · MICC · KUTISH · V5 uchun narx tarixi yetarli emas · 
 3 kun · SLG · KUTISH · zarar ko'rmoqda; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 118 tarixiy savdo, 48% foydali
 5 kun · XENE · KUTISH · Moliyaviy ma’lumot 30% (kamida 75% kerak) · 75 tarixiy savdo, 43% foydali
-5 kun · CIM · KUTISH · Moliyaviy ma’lumot 55% (kamida 75% kerak) · 66 tarixiy savdo, 46% foydali
+5 kun · CIM · KUTISH · Moliyaviy ma’lumot 55% (kamida 75% kerak) · 65 tarixiy savdo, 48% foydali
 5 kun · CORT · KUTISH · tarixiy dalil zaif; ball yetarli emas · 100 tarixiy savdo, 57% foydali
 5 kun · FRVO · KUTISH · V5 uchun narx tarixi yetarli emas · 
-5 kun · DX · KUTISH · Moliyaviy ma’lumot 60% (kamida 75% kerak) · 93 tarixiy savdo, 52% foydali
+5 kun · DX · KUTISH · Moliyaviy ma’lumot 60% (kamida 75% kerak) · 93 tarixiy savdo, 50% foydali
 5 kun · KMT · KUTISH · tarixiy dalil zaif; ball yetarli emas · 69 tarixiy savdo, 45% foydali
 5 kun · SNDA · KUTISH · Moliyaviy ma’lumot 65% (kamida 75% kerak) · 86 tarixiy savdo, 49% foydali
 5 kun · CHEF · KUTISH · P/E uchun so‘nggi aksiya soni tasdiqlanmadi · 106 tarixiy savdo, 47% foydali
@@ -76,7 +76,7 @@ V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi
 15 kun · EBAY · KIRMASLIK · Salbiy yangilik belgisi · 66 tarixiy savdo, 39% foydali
 
 QAMROV • birinchi mos sabab
-Yaroqli 2139 | Narx $5 dan past 1617 | Aylanma $10 mln dan past 1418 | Hajm yetarli emas 114 | 61 sessiya tarixi to‘liq emas 70 | Oxirgi narx yo‘q 2
+Yaroqli 2139 | Narx $5 dan past 1614 | Aylanma $10 mln dan past 1418 | Hajm yetarli emas 114 | 61 sessiya tarixi to‘liq emas 72 | Oxirgi narx yo‘q 3
 Nasdaq Trader • oddiy aksiyalar nomi bo‘yicha saralandi. OTC, ETF va imtiyozli aksiyalar kiritilmagan.
 
 V5 tekshiruvi • tushum turi va P/E hisoblash usuli ko‘rsatilgan
@@ -88,7 +88,7 @@ BKNG • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E hisobla
 BNL • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E hisoblandi (aksiya soni tekshirildi) · operatsion tushum • 0% → fundamental 48/100 (qamrov 80%) • hisobotgacha (taxmin) 67 kun • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
 CHEF • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E taxminiy · operatsion tushum • 0% → fundamental 42/100 (qamrov 80%) • hisobotgacha (taxmin) 60 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
 CIM • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E hisoblandi (aksiya soni tekshirildi) · operatsion tushum • 0% → fundamental 0/100 (qamrov 55%) • hisobotgacha (taxmin) 60 kun • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-CLDX • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E hisoblandi (aksiya soni tekshirildi) · operatsion tushum • 0% → fundamental 10/100 (qamrov 55%) • hisobotgacha (taxmin) 75 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+CLDX • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E taxminiy · operatsion tushum • 0% → fundamental 10/100 (qamrov 55%) • hisobotgacha (taxmin) 75 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
 CORT • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E hisoblandi (aksiya soni tekshirildi) · operatsion tushum • 0% → fundamental 66/100 (qamrov 80%) • hisobotgacha (taxmin) 74 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
 DAL • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E hisoblandi (aksiya soni tekshirildi) · operatsion tushum • 0% → fundamental 40/100 (qamrov 80%) • hisobotgacha (taxmin) 32 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
 DAN • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E taxminiy · operatsion tushum • 0% → fundamental 32/100 (qamrov 80%) • hisobotgacha (taxmin) 67 kun • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
@@ -115,15 +115,15 @@ XENE • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E hisobla
 3 kun • strategiyalar bo‘yicha tarixiy sinov
 Momentum • 139 davr • sof -0.19% • tanlama -0.09% • foydali 48% • eng yomon -17.79%
   SAFT, HSY, SNDA, ARX, BRVE • kutish
-Yorib chiqish • 73 davr • sof +0.34% • tanlama -0.01% • foydali 46% • eng yomon -10.46%
+Yorib chiqish • 73 davr • sof +0.36% • tanlama -0.01% • foydali 47% • eng yomon -10.46%
   SNDA, KMT, CHEF, MICC, SLG • kuzatuv mezonidan o‘tdi
-Chekinish • 119 davr • sof -0.07% • tanlama -0.13% • foydali 48% • eng yomon -13.40%
+Chekinish • 119 davr • sof -0.08% • tanlama -0.13% • foydali 48% • eng yomon -13.40%
   FLR, PAY, GKOS, COAG, CHRW • kutish
 Burilish • 119 davr • sof +0.15% • tanlama -0.25% • foydali 50% • eng yomon -20.82%
   PLAB, ASTH, CLDX, DAN, RIVN • kuzatuv mezonidan o‘tdi
-Narx sakrashi • 75 davr • sof -0.17% • tanlama -0.01% • foydali 43% • eng yomon -23.19%
+Narx sakrashi • 75 davr • sof -0.18% • tanlama -0.01% • foydali 43% • eng yomon -23.19%
   EBAY, XMTR, LUV, BKNG, AFRM • kutish
-Nisbiy kuch • 133 davr • sof -0.22% • tanlama -0.18% • foydali 48% • eng yomon -34.47%
+Nisbiy kuch • 133 davr • sof -0.29% • tanlama -0.18% • foydali 48% • eng yomon -34.47%
   GH, TXG, FFIV, TYRA, NTCT • kutish
 
 5 kun • strategiyalar bo‘yicha tarixiy sinov
@@ -141,15 +141,15 @@ Nisbiy kuch • 91 davr • sof +0.53% • tanlama -0.12% • foydali 51% • en
   XENE, CIM, CORT, FRVO, DX • kuzatuv mezonidan o‘tdi
 
 10 kun • strategiyalar bo‘yicha tarixiy sinov
-Momentum • 49 davr • sof -0.69% • tanlama -0.23% • foydali 45% • eng yomon -10.29%
+Momentum • 49 davr • sof -0.68% • tanlama -0.23% • foydali 46% • eng yomon -10.29%
   SAFT, ARX, AWR, PMT, BYD • kutish
 Yorib chiqish • 48 davr • sof -0.28% • tanlama -0.23% • foydali 46% • eng yomon -9.46%
   AWR, KMT, MICC, SLG, SNDA • kutish
-Chekinish • 48 davr • sof +0.08% • tanlama -0.09% • foydali 50% • eng yomon -7.48%
+Chekinish • 48 davr • sof +0.06% • tanlama -0.09% • foydali 50% • eng yomon -7.48%
   PEN, BNL, AMH, VMRK, PAY • kuzatuv mezonidan o‘tdi
 Burilish • 47 davr • sof -0.08% • tanlama -0.08% • foydali 47% • eng yomon -25.11%
   CLDX, CORT, ASTH, RIVN, FUL • kutish
-Narx sakrashi • 43 davr • sof -0.13% • tanlama -0.58% • foydali 46% • eng yomon -16.29%
+Narx sakrashi • 43 davr • sof -0.08% • tanlama -0.58% • foydali 46% • eng yomon -16.29%
   BKNG, AFRM, EBAY, DAL, META • kutish
 Nisbiy kuch • 50 davr • sof -0.32% • tanlama -0.09% • foydali 50% • eng yomon -14.62%
   CIM, NFLX, XENE, DX, LAD • kutish
@@ -171,7 +171,7 @@ Nisbiy kuch • 31 davr • sof -0.15% • tanlama -0.06% • foydali 52% • en
 Har strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.
 
 AVVALGI MODEL • alohida taqqoslash
-AQSh • 2026-12-11 • 5358/5360 • SPY 20 kun -6.8%
+AQSh • 2026-12-11 • 5357/5360 • SPY 20 kun -6.8%
 Kuzatuv • V5 savdo signali emas. Yangiliklar, hisobot sanasi va halollik tekshirilsin.
 Har qatorda yopilish narxi va modelning taxminiy sof natijasi.
 Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.
@@ -336,4 +336,4 @@ Modelga ijobiy ta’sir: 20 kunlik tebranish, 2 kunlik harakat
 5 kunlik minimum $8.02 ostida yopilsa, qayta baholash kerak.
 ~~~
 
-[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48962660457)
+[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48984500061)
