@@ -77,6 +77,18 @@ def fill(fund,symbol,window,price=None):
                     ticker.quarterly_balance_sheet,now,price)
     if not x:
         return "Choraklar to‘liq emas"
+    if x.get("peDerived"):
+        try:
+            series = ticker.get_shares_full()
+            latest = series.dropna().sort_index()
+            latest = latest[[0 <= (now-t.date()).days <= 45 for t in latest.index]]
+            current = float(latest.iloc[-1])
+            reported = float(ticker.quarterly_balance_sheet.at["Ordinary Shares Number",pd.Timestamp(end)])
+            if current>0 and abs(current/reported-1)<=.02:
+                x["trailingPE"] *= current/reported
+                x["sharesChecked"] = True
+        except Exception:
+            pass
     old = dict(fund.extra or {})
     if old.get("totalRevenue") is not None or old.get("freeCashflow") is not None:
         x.pop("totalRevenue",None)
@@ -96,7 +108,7 @@ def fill(fund,symbol,window,price=None):
         fund.revenue_growth_pct = old["revenueGrowth"]*100
     label = f"Yahoo choraklik {end}"
     if x.get("peDerived"):
-        label += " · P/E taxminiy"
+        label += " · P/E hisoblandi (aksiya soni tekshirildi)" if x.get("sharesChecked") else " · P/E taxminiy"
     if x.get("operatingRevenueUsed"):
         label += " · operatsion tushum"
     return label
