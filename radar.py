@@ -103,7 +103,8 @@ def run():
     day = pd.Timestamp(now.date()) - pd.Timedelta(days=int(now.hour < 17))
     last = cal.date_to_session(day, direction="previous")
     dates = cal.sessions[cal.sessions <= last][-1200:].tz_localize(None)
-    exchanges = us_equities.directory()
+    companies = {}
+    exchanges = us_equities.directory(companies)
     names = sorted(exchanges)
     data = scanner.download_prices_batched(["SPY"] + names, period="5y", min_rows=1)
     missed = sorted(set(names) - data.keys())
@@ -186,7 +187,18 @@ def run():
         brief[h] = []
         for i in sorted(qualified, key=lambda i: (p[i], r[i]), reverse=True)[:3]:
             finalists.add(c.columns[i])
-            brief[h].append(c.columns[i])
+            symbol = c.columns[i]
+            close = c.iloc[-1,i]
+            reason = {
+                "Burilish": f"5 kunda {1-c.iloc[-2,i]/c.iloc[-7,i]:.1%} tushgach, oxirgi sessiyada {close/c.iloc[-2,i]-1:.1%} ko‘tarildi.",
+                "Nisbiy kuch": f"20 kunda aksiyaning o‘zgarishi {close/c.iloc[-21,i]-1:+.1%}, bozor (SPY) {spy.iloc[-1]/spy.iloc[-21]-1:+.1%}.",
+                "Chekinish": f"Narx 5 kunda {1-close/c.iloc[-6,i]:.1%} pasaydi, ammo 20 kunlik o‘rtachadan yuqori.",
+                "Momentum": f"5 kunda {close/c.iloc[-6,i]-1:.1%} o‘sdi. Savdo hajmi o‘rtachadan kam emas.",
+                "Yorib chiqish": f"20 kunlik eng yuqori yopilish narxidan oshdi. Hajm odatdagining {flow[symbol]:.1f} baravari.",
+                "Narx sakrashi": f"Savdo {o.iloc[-1,i]/c.iloc[-2,i]-1:.1%} yuqori narxda boshlandi va o‘sish davom etdi.",
+            }[qualified[i][0]]
+            brief[h].append(dict(symbol=symbol, name=companies.get(symbol, ""),
+                                 close=float(close), why=reason))
             summary.append(f"{c.columns[i]}  ${c.iloc[-1,i]:.2f}  "+", ".join(qualified[i]))
         win, avg, base = np.mean(past, axis=0)
         _, _, contributions = estimate(x, y, end, h, explain=True)
@@ -246,21 +258,33 @@ def run():
 
 def digest(date, picks):
     from html import escape
-    lines = [f"🇺🇸 <b>AQSH AKSIYALARI</b>  ·  {escape(date)}", "",
-             "<b>Kuzatuv ro‘yxati</b>"]
-    unknown = False
+    lines = [f"🇺🇸 <b>AQSh aksiyalari · {escape(date)}</b>",
+             "🟡 <b>Hozircha kuzating.</b> Radar xaridni tasdiqlamaydi.",
+             "Har muddat uchun birinchi nomzod va yopilish narxi"]
+    unknown = []
     for h in HORIZONS:
-        names = []
-        for symbol in picks.get(str(h), []):
+        lines.append("")
+        for item in picks.get(str(h), picks.get(h, [])):
+            if isinstance(item, str):
+                item = {"symbol": item}
+            symbol = item["symbol"]
             status = halal_status(symbol)
             if status == "Mos emas":
                 continue
-            unknown |= status != "Tasdiqlangan"
-            names.append(escape(symbol) + (" ✓" if status == "Tasdiqlangan" else ""))
-        lines.append(f"<b>{h} kun</b>   " + ("  ·  ".join(names) or "Nomzod yo‘q"))
-    lines.extend(["", "Xarid signali berilmagan." if not any(picks.values()) else "Bu ro‘yxat xarid signali emas."])
+            if status != "Tasdiqlangan" and symbol not in unknown:
+                unknown.append(symbol)
+            name = escape(item.get("name", ""))
+            price = f" · ${item['close']:.2f}" if "close" in item else ""
+            lines.append(f"<b>{h} kun · {escape(symbol)}{price}</b>")
+            if name:
+                lines.append(name)
+            if item.get("why"):
+                lines.append(escape(item["why"]))
+            break
+        else:
+            lines.append(f"<b>{h} kun</b> · Nomzod yo‘q")
     if unknown:
-        lines.append("<i>✓ belgisisiz aksiyalarda halollik tasdiqlanmagan.</i>")
+        lines.extend(["", "Halolligi tasdiqlanmagan: " + escape(", ".join(unknown)) + "."])
     return "\n".join(lines)
 
 
