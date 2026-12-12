@@ -203,3 +203,42 @@ def test_continuation_identifies_ticker_across_message_boundary():
     assert all("<b>AAA:</b>" in m for m in risk_msgs)
     assert "LAST_RISK" in "".join(out)
     assert all(len(m) <= 3500 for m in out)
+
+
+def test_research_history_has_three_horizons_and_no_future_leakage():
+    import pandas as pd
+    dates = pd.bdate_range(end="2026-12-10", periods=800)
+    frame = pd.DataFrame({"Close": [100+i*.1 for i in range(800)]}, index=dates)
+    base = watchlist.historical_ranges(frame, "2026-12-10")
+    assert set(base) == {5, 15, 60}
+    assert base[60][0] == 13
+    future = pd.DataFrame({"Close": [1000000.]}, index=pd.to_datetime(["2026-12-11"]))
+    assert watchlist.historical_ranges(pd.concat([frame, future]), "2026-12-10") == base
+    assert watchlist.historical_ranges(frame, "2026-12-11") == {}
+    assert 60 not in watchlist.historical_ranges(frame.tail(300), "2026-12-10")
+    assert all(0 < low <= mid <= high for _, low, mid, high in base.values())
+
+
+def test_research_output_all_ten_no_order_and_html_safe():
+    import pandas as pd
+    dates = pd.bdate_range(end="2026-12-10", periods=800)
+    frame = pd.DataFrame({"Close": [100+i*.1 for i in range(800)]}, index=dates)
+    candidates = [stock(f"T{i}", 99-i, news_status="ok") for i in range(10)]
+    before = [vars(c).copy() for c in candidates]
+    histories = {c.ticker: frame for c in candidates}
+    headlines = {c.ticker: ["<script>" * 100, "<script>" * 100, "Another headline"] for c in candidates}
+    result = watchlist.build_research_messages(candidates, histories, headlines, {})
+    out = "\n".join(result)
+    assert all(f"<b>T{i}</b>" in out for i in range(10))
+    assert all(len(m) <= 3500 for m in result)
+    assert "3–5 kun" in out and "10–15 kun" in out and "60 kun" in out
+    assert "prognoz emas" in out and "Shariat" in out and "Nomaʼlum" in out
+    assert "<script>" not in out and "&lt;script&gt;" in out
+    assert [vars(c) for c in candidates] == before
+
+
+def test_research_missing_history_and_sharia_status():
+    out = watchlist.research_detail(stock("ABC"), halal="Tasdiqlangan")
+    assert out.count("yetarli tarixiy namuna yoʻq") == 3
+    assert "Tasdiqlangan" in out
+    assert "validatsiya yoʻq" in out
