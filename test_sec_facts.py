@@ -1,0 +1,53 @@
+from datetime import date
+import pytest
+import sec_facts
+import scanner
+import radar
+
+
+def sample():
+    facts = {}
+    for tag, multiple in [("Revenues",10),("NetIncomeLoss",1),("OperatingIncomeLoss",2),
+                          ("NetCashProvidedByUsedInOperatingActivities",3),
+                          ("PaymentsToAcquirePropertyPlantAndEquipment",1)]:
+        records = []
+        for year, amt in [(2024,10),(2025,12),(2026,14)]:
+            for end, scale, form in [("06-30",.5,"10-Q"),("12-31",1,"10-K")]:
+                records.append(dict(start=f"{year}-01-01",end=f"{year}-{end}",val=amt*multiple*scale,
+                                    filed=f"{year}-{end}",form=form))
+        facts[tag] = {"units":{"USD":records}}
+    facts["StockholdersEquity"] = {"units":{"USD":[dict(end=f"{y}-06-30",filed=f"{y}-07-21",val=50,form="10-Q")
+                                                     for y in (2025,2026)]}}
+    return facts
+
+
+def test_ttm_and_no_future_filing():
+    facts = sample()
+    x,end = sec_facts.metrics(facts,date(2026,8,1),50)
+    assert end == date(2026,6,30)
+    assert x["totalRevenue"] == 130
+    assert x["revenueGrowth"] == pytest.approx(130/110-1)
+    assert x["freeCashflow"] == 26
+    assert x["returnOnEquity"] == .26
+    assert "trailingPE" not in x and "debtToEquity" not in x
+    assert sec_facts.metrics(facts,date(2030,1,1),50) == ({},None)
+
+
+def test_preserve_primary_and_missing_dates(monkeypatch):
+    monkeypatch.setattr(sec_facts,"facts_for",lambda symbol: sample())
+    f = scanner.FundamentalMetrics(extra={"operatingMargins":.38})
+    sec_facts.supplement(f,"TEST",50,date(2026,8,1))
+    assert f.extra["operatingMargins"] == .38
+    assert f.days_to_earnings is None
+    assert f.data_ok and f.roe_pct == 26
+
+
+def test_calendar_fails_closed(monkeypatch):
+    import requests
+    class Calendar:
+        def is_session(self, day):
+            return True
+    def fail(*args,**kwargs):
+        raise requests.Timeout()
+    monkeypatch.setattr(requests,"get",fail)
+    assert radar.near_reports(date(2026,8,1),Calendar(),{"TEST"}) == ({},0)
