@@ -154,3 +154,27 @@ def test_company_label():
     labels = {}
     us_equities.parse("Symbol|Security Name|Test Issue|ETF\nPLAB|Photronics, Inc. - Common Stock|N|N", labels)
     assert labels["PLAB"] == "Photronics, Inc."
+
+
+def test_virtual_decision_priority(monkeypatch):
+    items = [{"symbol":"AAA","wait":"ma’lumot yo‘q"}, {"symbol":"BBB","reject":"xavf"},
+             {"symbol":"CCC","plan":"Kirish $12 · Stop $11 · Maqsad $14"}]
+    monkeypatch.setattr(radar,"halal_status",lambda s:"Tasdiqlangan")
+    assert [radar.decision(i)[0] for i in items] == [1,2,0]
+    msg = radar.digest("11.12.2026", {"3": items})
+    assert "CCC" in msg and "KIRISH" in msg and "AAA" not in msg
+    monkeypatch.setattr(radar,"halal_status",lambda s:"Noma’lum")
+    assert "KIRISH" not in radar.digest("11.12.2026", {"3": items})
+    assert "KIRMASLIK" in radar.digest("11.12.2026", {"3": items[1:2]})
+
+
+def test_v5_missing_data_blocks_entry(monkeypatch):
+    s = radar.scanner
+    prices, _ = s.generate_demo_universe()
+    frame = max(prices.values(), key=len)
+    assert len(frame) >= 260
+    market = {"SPY": frame,"QQQ": frame}
+    monkeypatch.setattr(s, "SCORING_MODE", "v5")
+    monkeypatch.setattr(s, "news_context", lambda t: (50., "", "error"))
+    decision = radar.assess_entry("XYZ", frame, market, s.FundamentalMetrics(), 3, frame.index[-1])
+    assert "wait" in decision and "plan" not in decision and "stats" in decision
