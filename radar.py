@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 import scanner
+import us_equities
 import tg_send
 from analysis_v5 import halal_status
 
@@ -68,7 +69,7 @@ def features(c, v, spy, h):
     regime = np.broadcast_to(np.clip((spy / spy.shift(20) - 1).to_numpy()[:, None] * 15,
                                       -1, 1), c.shape)
     flow = rank(v / v.rolling(20).mean())
-    liquid = ((c >= 5) & ((c*v).rolling(20).median() >= 10e6) & (v > 0))
+    liquid = ((c.rolling(61).count() == 61) & (c >= 5) & ((c*v).rolling(20).median() >= 10e6) & (v > 0))
     return np.stack([mom.where(liquid), trend, rank(vol), flow, rank(c/c.shift(2)),
                      regime, trend*regime, mom*flow, mom*mom], axis=-1)
 
@@ -102,9 +103,12 @@ def run():
     day = pd.Timestamp(now.date()) - pd.Timedelta(days=int(now.hour < 17))
     last = cal.date_to_session(day, direction="previous")
     dates = cal.sessions[cal.sessions <= last][-1200:].tz_localize(None)
-    symbols, _ = scanner.load_universe("all900", "all")
-    names = sorted(set(symbols) - {"SPY", "QQQ"})
-    data = scanner.download_prices_batched(["SPY"] + names, period="5y")
+    exchanges = us_equities.directory()
+    names = sorted(exchanges)
+    data = scanner.download_prices_batched(["SPY"] + names, period="5y", min_rows=1)
+    missed = sorted(set(names) - data.keys())
+    if 0 < len(missed) <= len(names)*.25:
+        data.update(scanner.download_prices_batched(missed, period="5y", min_rows=1, attempts=1))
     for df in data.values():
         df.index = df.index.tz_localize(None).normalize()
     if "SPY" not in data or dates[-1] not in data["SPY"].index:
@@ -114,6 +118,8 @@ def run():
         return pd.DataFrame({s: data[s][col] for s in names if s in data}, index=dates)
     c, o, v = map(panel, ("Close", "Open", "Volume"))
     c, o = c.where(c > 0), o.where(o > 0)
+    coverage = us_equities.audit(names, exchanges, c, v)
+    print(coverage, flush=True)
     n = c.iloc[-1].count()
     if n < max(300, len(names)*.75):
         raise ValueError(f"Qamrov past {n}/{len(names)}")
@@ -126,6 +132,7 @@ def run():
     floor = panel("Low").tail(5).min()
     lines.append("Har qatorda yopilish narxi va modelning taxminiy sof natijasi.")
     lines.append("Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.")
+    finalists = set()
     end = len(c)-1
     masks = {k: a.to_numpy() for k,a in setups(c,o,v,spy).items()}
     audit, summary, extra = [], [], []
@@ -176,6 +183,7 @@ def run():
         if not qualified:
             summary.append("KUTISH")
         for i in sorted(qualified, key=lambda i: (p[i], r[i]), reverse=True)[:3]:
+            finalists.add(c.columns[i])
             summary.append(f"{c.columns[i]}  ${c.iloc[-1,i]:.2f}  "+", ".join(qualified[i]))
         win, avg, base = np.mean(past, axis=0)
         _, _, contributions = estimate(x, y, end, h, explain=True)
@@ -198,15 +206,27 @@ def run():
                     f"20 kun: {price/c[s].iloc[-21]-1:+.1%} | SPYdan farqi {100*relative[s]:+.1f} foiz bandi",
                     f"20 kunlik o‘rtacha narx ${ma[s]:.2f} | hajm odatdagidan {flow[s]:.2f}x",
                     f"5 kunlik minimum ${floor[s]:.2f} ostida yopilsa, qayta baholash kerak."])
-    lines.append("\nKeyingi ochilish → muddat oxiridagi yopilish. Xarajat 0.20%. Hozirgi indeks tarkibi, taxminan 2 yil sinov. Tanlovda omon qolgan kompaniyalar ta’siri bor.")
+    lines.append("\nKeyingi ochilish → muddat oxiridagi yopilish. Xarajat 0.20%. Hozirgi listing tarkibi, taxminan 2 yil sinov. Tanlovda omon qolgan kompaniyalar ta’siri bor.")
     pd.DataFrame(rows, columns=["days","ticker","close","estimate","net"]).to_csv("radar.csv", index=False)
     pd.DataFrame(checks, columns=["days","date","win","net","baseline","tickers"]).to_csv("radar-check.csv", index=False)
     pd.DataFrame(audit, columns=["date","days","strategy","tickers","net","baseline","win"]).to_csv("radar-strategy.csv", index=False)
     report = "\n".join([title, "STRATEGIYALAR • KUZATUV • xarid signali emas",
         "Kamida 20 faol davr, o‘rtacha sof natija musbat va tanlamadan yuqori. Har muddatda 3 tagacha nom.",
         *summary, "\nNarx sakrashi yangilik tasdig‘i emas. Hisobot sanasi, yangiliklar va halollikni tekshiring.",
-        "Sinov: 2 yil, xarajat 0.20%, joriy indeks tarkibi."])
-    full = "\n".join([*extra, "\nHar strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.",
+        "Sinov: 2 yil, xarajat 0.20%, joriy listing tarkibi."])
+    context = []
+    for ticker in sorted(finalists):
+        try:
+            fund = scanner.fetch_fundamental(ticker)
+            score, cover = scanner.fundamental_v5(fund)
+            _, note, status = scanner.news_context(ticker)
+            earnings = fund.days_to_earnings
+            context.append(f"{ticker} • fundamental {score:.0f}/100 (qamrov {cover:.0f}%) • hisobotgacha {str(earnings)+' kun' if earnings is not None else 'noma’lum'} • {note if status != 'error' else 'yangilik noma’lum'}")
+        except Exception as exc:
+            context.append(f"{ticker} • qo‘shimcha tekshiruv bajarilmadi ({type(exc).__name__})")
+    full = "\n".join(["\nQAMROV • birinchi mos sabab", coverage,
+                       "Nasdaq Trader • oddiy aksiyalar nomi bo‘yicha saralandi. OTC, ETF va imtiyozli aksiyalar kiritilmagan.",
+                       "\nQo‘shimcha tekshiruv • reytingga kirmaydi", *context, *extra, "\nHar strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.",
                        "\nAVVALGI MODEL • alohida taqqoslash", *lines])
     with open("telegram.txt", "w") as f:
         f.write(report + "\nSabablar: https://github.com/pensiyadashboard/aksiya/blob/radar-latest/RADAR.md")
