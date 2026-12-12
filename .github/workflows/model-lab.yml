@@ -1,0 +1,63 @@
+name: Model lab and forward paper
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '38 23 * * 1-5'
+  push:
+    branches: [main]
+    paths: [model_lab.py, .github/workflows/model-lab.yml]
+permissions:
+  contents: read
+concurrency:
+  group: model-paper
+  cancel-in-progress: false
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Load prior dated records
+        run: |
+          if git show-ref --verify --quiet refs/remotes/origin/model-paper; then
+            git show origin/model-paper:LAB.md > previous.md
+          fi
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt exchange-calendars lightgbm catboost scikit-learn
+      - run: python -u model_lab.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: lab
+          path: |
+            LAB.md
+            lab.csv
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: simulate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: lab
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ! gh api "repos/$REPO/git/ref/heads/model-paper" >/dev/null 2>&1; then
+            gh api --method POST "repos/$REPO/git/refs" -f ref=refs/heads/model-paper -f sha="$GITHUB_SHA"
+          fi
+          args=()
+          if sha=$(gh api "repos/$REPO/contents/LAB.md?ref=model-paper" --jq .sha 2>/dev/null); then
+            args=(-f "sha=$sha")
+          fi
+          echo "[CSV](https://github.com/$REPO/actions/runs/$GITHUB_RUN_ID)" >> LAB.md
+          base64 -w0 LAB.md > content.txt
+          gh api --method PUT "repos/$REPO/contents/LAB.md" -f branch=model-paper -f message="Record virtual model outcomes" -F content=@content.txt "${args[@]}" --silent
