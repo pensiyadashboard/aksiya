@@ -1266,6 +1266,26 @@ def enrich_with_gemini_ai(top_results: List[CandidateResult], api_key: str, post
     print(f"Gemini AI: {len(parsed)}/{len(top_results)} ta xulosa qabul qilindi.")
 
 
+def is_buy_signal(r) -> bool:
+    """Hisobotda "xarid signali" deb ko'rsatiladigan yagona holat.
+
+    Faqat KUCHLI KIRISH va hajm > 0 (PAPER jurnaliga yoziladigan holat bilan bir xil).
+    Yuqori ball, ijobiy tahlil yoki bekor qilingan signal xarid signali emas.
+    """
+    return getattr(r, "signal", "") == "KUCHLI KIRISH" and int(getattr(r, "shares", 0) or 0) > 0
+
+
+def not_buy_reason(r) -> str:
+    """Xarid signali bo'lmaganda qisqa sabab (foydalanuvchiga ko'rinadi)."""
+    note = getattr(r, "size_note", "") or ""
+    if note.startswith("signal bekor"):
+        return note
+    if getattr(r, "signal", "") == "KUCHLI KIRISH":
+        return "hajm 0 dona" + (f" ({note})" if note else "")
+    reason = getattr(r, "decision_reason", "") or ""
+    return reason or f"holat: {getattr(r, 'signal', '')}"
+
+
 def build_telegram_messages(
     top_results: List[CandidateResult],
     total_scanned: int,
@@ -1284,10 +1304,16 @@ def build_telegram_messages(
         title = f"<b>🔎 {html.escape(single_ticker)} — SWING TAHLILI</b>"
         subtitle = f"<i>📅 {date_str} | 💰 Kapital: ${capital:,.0f} (Risk: ${eff_risk_usd:,.0f})</i>"
     else:
-        title = (
-            f"<b>📝 PAPER: 10–15 KUNLIK SWING SIGNALLARI (TOP {len(top_results)})</b>" if paper
-            else f"<b>📊 10–15 KUNLIK SWING TAVSIYALAR (TOP {len(top_results)})</b>"
-        )
+        n_buy = sum(1 for r in top_results if is_buy_signal(r))
+        if n_buy == 0:
+            title = f"<b>📊 TAHLIL (TOP {len(top_results)}) — bugun xarid signali yo‘q</b>"
+        else:
+            title = (
+                f"<b>📝 PAPER: 10–15 KUNLIK SWING SIGNALLARI (TOP {len(top_results)})</b>" if paper
+                else f"<b>📊 10–15 KUNLIK SWING TAVSIYALAR (TOP {len(top_results)})</b>"
+            )
+            if n_buy < len(top_results):
+                title += f"\n<i>Xarid signali: {n_buy} ta; qolgan {len(top_results) - n_buy} tasi faqat tahlil.</i>"
         subtitle = (
             f"<i>📅 {date_str} | Soha: {html.escape(sector_label)}</i>\n"
             f"<i>🔎 Tekshirildi: <b>{total_scanned} ta aksiya</b> → {shortlist_count} ta saralandi → TOP {len(top_results)}</i>\n"
@@ -1298,12 +1324,17 @@ def build_telegram_messages(
 
     blocks: List[str] = []
     for idx, r in enumerate(top_results, start=1):
+        buy = is_buy_signal(r)
         if r.signal in ("EARNINGS XATARI", "FUNDAMENTAL ZAIF"):
             badge = "🔴"
-        elif r.quality_tier == "SARA":
+        elif buy and r.quality_tier == "SARA":
             badge = "🟢"
         else:
             badge = "🔵"
+        verdict = (
+            "✅ <b>Xarid signali</b> (10–15 kun, faqat qoidalar o‘tgan)" if buy
+            else f"ℹ️ <b>Faqat tahlil — xarid signali emas</b> ({html.escape(not_buy_reason(r))})"
+        )
 
         pe_s = f"{r.pe_ratio:.1f}" if r.pe_ratio is not None else "—"
         rev_s = f"{r.rev_growth_pct:+.0f}%" if r.rev_growth_pct is not None else "—"
@@ -1323,20 +1354,30 @@ def build_telegram_messages(
             else ""
         )
 
+        if buy:
+            plan = (
+                f"📍 Kirish narxi: <b>{html.escape(r.entry_advice)}</b> (Tayanch: ${r.ema20_support:.2f})\n"
+                f"🎯 Maqsad (Sotish): <b>${r.take_profit:.2f}</b> (+{r.target_pct:.1f}%)\n"
+                f"🛡 Stopni nolga surish: <b>${r.breakeven_price:.2f}</b>\n"
+                f"🛑 Stop-Loss: <b>${r.stop_loss:.2f}</b> (-{r.stop_pct:.1f}%)\n"
+                f"📦 Hajm: <b>{r.shares} dona</b> (~${r.position_value:,.0f})"
+                + (f" <i>({html.escape(r.size_note)})</i>" if r.size_note else "")
+                + "\n"
+            )
+        else:
+            plan = (
+                f"📐 <i>Hisoblangan darajalar (savdo rejasi emas): tayanch ${r.ema20_support:.2f}, "
+                f"stop ${r.stop_loss:.2f}, maqsad ${r.take_profit:.2f}</i>\n"
+            )
+
         sep = "━━━━━━━━━━━━━━━\n" if not single_ticker else ""
         blocks.append(
             f"{sep}{prefix}{badge} <b>{safe_ticker}</b> · <i>{safe_sec}</i>{tier_note}\n"
             f"Narx: <b>${r.close:.2f}</b> | Ball: <b>{r.total_score}/100</b>{extra_single}\n"
             + (f"V5: T {r.tech_score} / F {r.fund_score} / Tarix {r.history_score:.0f} / Yangilik {r.news_score:.0f} / Bozor {r.market_score:.0f}\nMa’lumot: {r.coverage:.0f}% · Shariat: {html.escape(r.halal)} · Sana: {r.price_date}\n" if SCORING_MODE == "v5" else "")
-            + f"Holat: {html.escape(r.signal)}\n"
-            f"📍 Kirish narxi: <b>{html.escape(r.entry_advice)}</b> (Tayanch: ${r.ema20_support:.2f})\n"
-            f"🎯 Maqsad (Sotish): <b>${r.take_profit:.2f}</b> (+{r.target_pct:.1f}%)\n"
-            f"🛡 Stopni nolga surish: <b>${r.breakeven_price:.2f}</b>\n"
-            f"🛑 Stop-Loss: <b>${r.stop_loss:.2f}</b> (-{r.stop_pct:.1f}%)\n"
-            f"📦 Hajm: <b>{r.shares} dona</b> (~${r.position_value:,.0f})"
-            + (f" <i>({html.escape(r.size_note)})</i>" if r.size_note else "")
-            + "\n"
-            f"📊 P/E: {pe_s} · Daromad: {rev_s} · Bozordan kuchi: {rs_s}\n"
+            + f"Holat: {html.escape(r.signal)}\n{verdict}\n"
+            + plan
+            + f"📊 P/E: {pe_s} · Daromad: {rev_s} · Bozordan kuchi: {rs_s}\n"
             f"📈 Tarix: <b>{r.bt_win_rate:.0f}%</b> (PF {r.bt_profit_factor:.2f}, {r.bt_trades} savdo) · Hisobot: {safe_earn}\n"
             + (f"⚡ {html.escape(r.catalyst_note)}\n" if r.catalyst_note else "")
             + (f"🤖 <i>AI tahlil:</i> {html.escape(r.ai_summary)}\n" if r.ai_summary else "")
@@ -1344,6 +1385,9 @@ def build_telegram_messages(
         )
 
     footer = (
+        "\n\n━━━━━━━━━━━━━━━\n<i>ℹ️ Bu xabarda xarid signali yo‘q: ko‘rsatilgan darajalar faqat tahlil uchun, "
+        "virtual yoki haqiqiy buyurtma berilmaydi. Bot faqat hisobot yuboradi.</i>"
+    ) if not any(is_buy_signal(r) for r in top_results) else (
         "\n\n━━━━━━━━━━━━━━━\n<i>📝 PAPER rejim: bu ro'yxat savdo tavsiyasi emas. Signallar virtual hisobda "
         "kuzatiladi va natijasi jurnalga yoziladi (keyingi ochilish narxi, stop, maqsad, komissiya).</i>"
     ) if paper else (
