@@ -152,6 +152,8 @@ def assess_entry(ticker, df, market, fund, h, day):
         return dict(result, reject="Kompaniya hisoboti yaqin")
     if not fund.data_ok or row.coverage < 75:
         return dict(result, wait=f"Moliyaviy ma’lumot {row.coverage:.0f}% (kamida 75% kerak)")
+    if (fund.extra or {}).get("peDerived") and row.coverage < 85:
+        return dict(result, wait="P/E taxminiy, qolgan ko‘rsatkichlar yetarli emas")
     if fund.days_to_earnings is None:
         return dict(result, wait="Keyingi hisobot sanasi noma’lum")
     if row.signal != "KUCHLI KIRISH":
@@ -357,7 +359,7 @@ def run():
     report += "\n" + "\n".join(checks_v5)
     full = "\n".join(["\nQAMROV • birinchi mos sabab", coverage,
                        "Nasdaq Trader • oddiy aksiyalar nomi bo‘yicha saralandi. OTC, ETF va imtiyozli aksiyalar kiritilmagan.",
-                       "\nQo‘shimcha tekshiruv • reytingga kirmaydi", *context, *extra, "\nHar strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.",
+                       "\nV5 tekshiruvi • tushum turi va P/E hisoblash usuli ko‘rsatilgan", *context, *extra, "\nHar strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.",
                        "\nAVVALGI MODEL • alohida taqqoslash", *lines])
     with open("telegram.txt", "w") as f:
         import json
