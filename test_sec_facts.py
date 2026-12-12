@@ -51,3 +51,18 @@ def test_calendar_fails_closed(monkeypatch):
         raise requests.Timeout()
     monkeypatch.setattr(requests,"get",fail)
     assert radar.near_reports(date(2026,8,1),Calendar(),{"TEST"}) == ({},0)
+
+
+def test_quarters():
+    import pandas as pd
+    from statements import derive
+    dates=pd.to_datetime(["2026-09-30","2026-06-30","2026-03-31","2025-12-31","2025-09-30"])
+    t=pd.DataFrame([[120,110,90,80,100],[10]*5,[2]*5,[20]*5,[5]*5,[100]*5,[40]*5],
+        columns=dates,index=["Total Revenue","Net Income","Diluted EPS","Operating Income",
+                             "Free Cash Flow","Stockholders Equity","Total Debt"])
+    x,_=derive(t,t,t,date(2026,12,12),80)
+    assert x["trailingPE"]==10 and x["freeCashflow"]==20 and x["debtToEquity"]==40
+    assert x["revenueGrowth"]==pytest.approx(.2) and x["operatingMargins"]==.2
+    assert derive(t.drop(columns=dates[2]),t,t,date(2026,12,12),80)==({},None)
+    t.loc["Free Cash Flow",dates[1]]=float("nan")
+    assert "freeCashflow" not in derive(t,t,t,date(2026,12,12),80)[0]
