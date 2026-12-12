@@ -50,11 +50,11 @@ XENE • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 2 sanal
 3 kun • strategiyalar bo‘yicha tarixiy sinov
 Momentum • 139 davr • sof -0.19% • tanlama -0.09% • foydali 48% • eng yomon -17.79%
   SAFT, HSY, SNDA, ARX, BRVE • kutish
-Yorib chiqish • 73 davr • sof +0.34% • tanlama -0.01% • foydali 46% • eng yomon -10.46%
+Yorib chiqish • 73 davr • sof +0.36% • tanlama -0.01% • foydali 47% • eng yomon -10.46%
   SNDA, KMT, CHEF, MICC, SLG • kuzatuv mezonidan o‘tdi
 Chekinish • 119 davr • sof -0.08% • tanlama -0.13% • foydali 48% • eng yomon -13.40%
   FLR, PAY, GKOS, COAG, CHRW • kutish
-Burilish • 119 davr • sof +0.15% • tanlama -0.25% • foydali 50% • eng yomon -20.82%
+Burilish • 119 davr • sof +0.16% • tanlama -0.25% • foydali 50% • eng yomon -20.82%
   PLAB, ASTH, CLDX, DAN, RIVN • kuzatuv mezonidan o‘tdi
 Narx sakrashi • 75 davr • sof -0.18% • tanlama -0.01% • foydali 43% • eng yomon -23.19%
   EBAY, XMTR, LUV, BKNG, AFRM • kutish
@@ -68,7 +68,7 @@ Yorib chiqish • 76 davr • sof +0.37% • tanlama -0.19% • foydali 49% • 
   KMT, SNDA, CHEF, SLG, AWR • kuzatuv mezonidan o‘tdi
 Chekinish • 85 davr • sof -0.15% • tanlama -0.17% • foydali 47% • eng yomon -6.27%
   FLR, PAY, CHRW, NVO, BNL • kutish
-Burilish • 80 davr • sof -0.24% • tanlama -0.04% • foydali 44% • eng yomon -27.53%
+Burilish • 80 davr • sof -0.26% • tanlama -0.04% • foydali 44% • eng yomon -27.53%
   CLDX, DAN, MNRO, CORT, FOXF • kutish
 Narx sakrashi • 64 davr • sof -0.00% • tanlama -0.20% • foydali 47% • eng yomon -15.07%
   EBAY, BKNG, FER, AFRM, LUV • kutish
@@ -138,7 +138,7 @@ UMH  $14.36  +0.57%  KUTISH
 XENE  $41.32  +0.56%  KUTISH
 DX  $10.08  +0.55%  KUTISH
 
-15 kun • 33 davr • TOP 5 yutuq 54% • o‘rtacha +0.65% • bozor tanlamasi +0.55%
+15 kun • 33 davr • TOP 5 yutuq 54% • o‘rtacha +0.66% • bozor tanlamasi +0.55%
 Eng yomon TOP 5 davri -7.98%
 BWIN  $32.23  +1.68%  KUZATISH
 SAFT  $103.93  +1.67%  KUZATISH
@@ -271,4 +271,4 @@ Modelga ijobiy ta’sir: 20 kunlik tebranish, 2 kunlik harakat
 5 kunlik minimum $8.02 ostida yopilsa, qayta baholash kerak.
 ~~~
 
-[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48949672633)
+[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48951473400)
