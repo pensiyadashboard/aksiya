@@ -31,3 +31,37 @@ def test_liquidity_and_price():
     x = radar.features(c, v, c[2], 5)
     assert np.isnan(x[-1, :2, 0]).all()
     assert np.isfinite(x[-1, 2]).all()
+
+
+def test_require_confirmation_and_evidence():
+    args = [.01, .005, 25, .01, 110, 100, .04, 1.2]
+    assert radar.verdict(*args).startswith("KUZATISH")
+    for i, value in enumerate([0, .02, 16, -.01, 90, 120, -.01, .9]):
+        copy = args.copy()
+        copy[i] = value
+        assert radar.verdict(*copy).startswith("KUTISH")
+        copy[i] = np.nan if i != 2 else 0
+        assert radar.verdict(*copy).startswith("KUTISH")
+
+
+def test_explanations_do_not_change_rank():
+    rng = np.random.default_rng(10)
+    x = rng.normal(size=(200, 100, 9))
+    y = rng.normal(size=(200, 100))
+    p, r, factors = radar.estimate(x, y, 199, 15, explain=True)
+    np.testing.assert_allclose((p, r), radar.estimate(x, y, 199, 15))
+    assert factors.shape == (100, len(radar.FACTORS))
+
+
+def test_telegram_button(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path/"telegram.txt").write_text("ABC  $50.00")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "fake")
+    monkeypatch.setenv("TARGET_CHAT_ID", "123")
+    sent = []
+    def fake_send(token, chat, msg, reply_markup):
+        sent.append(reply_markup["inline_keyboard"][0][0]["url"])
+        return radar.tg_send.Delivery(sent=1)
+    monkeypatch.setattr(radar.tg_send, "send_message", fake_send)
+    radar.notify()
+    assert sent[0].endswith("/radar-latest/RADAR.md")
