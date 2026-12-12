@@ -20,7 +20,7 @@ def outcome(c, o, h):
     return c.shift(-h) / o.shift(-1) - 1 - COST
 
 
-def estimate(x, y, t, h):
+def estimate(x, y, t, h, explain=False):
     # Fit to matured labels only, sampling disjoint holding intervals.
     idx = np.arange(t-h, max(0, t-756), -h)
     a, b = x[idx].reshape(-1, x.shape[-1]), y[idx].ravel()
@@ -35,7 +35,28 @@ def estimate(x, y, t, h):
     reg[0, 0] = 0
     coef = np.linalg.solve(design.T @ design + reg, design.T @ targets)
     pred = np.column_stack((np.ones(len(x[t])), x[t])) @ coef
+    if explain:
+        return pred[:, 0].clip(0, 1), pred[:, 1], x[t]*coef[1:, 0]
     return pred[:, 0].clip(0, 1), pred[:, 1]
+
+
+FACTORS = ["muddatdagi narx harakati", "60 kunlik trend", "20 kunlik tebranish",
+           "nisbiy hajm", "2 kunlik harakat", "SPY yo‘nalishi",
+           "trend va SPY", "narx va hajm", "narx harakatining keskinligi"]
+
+
+def verdict(avg, base, periods, expected, price, ma, relative, volume):
+    if not np.isfinite([avg, base, expected, price, ma, relative, volume]).all():
+        return "KUTISH • ma’lumot kam"
+    if expected <= 0 or avg <= max(0, base):
+        return "KUTISH • sof ustunlik yo‘q"
+    if periods < 20:
+        return "KUTISH • sinov davri kam"
+    if price <= ma or relative <= 0:
+        return "KUTISH • trend yoki SPYga nisbatan kuch sust"
+    if volume < 1:
+        return "KUTISH • hajm past"
+    return "KUZATISH • trend, nisbiy kuch va hajm mos"
 
 
 def features(c, v, spy, h):
@@ -75,8 +96,14 @@ def run():
     if n < max(300, len(names)*.75):
         raise ValueError(f"Qamrov past {n}/{len(names)}")
     title = f"AQSh • {dates[-1]:%Y-%m-%d} • {n}/{len(names)} • SPY 20 kun {spy.iloc[-1]/spy.iloc[-21]-1:+.1%}"
-    lines = [title, "Kuzatuv • V5 savdo signali emas. Model bahosi va taxminiy sof o‘zgarish."]
-    rows, checks = [], []
+    lines = [title, "Kuzatuv • V5 savdo signali emas. Yangiliklar, hisobot sanasi va halollik tekshirilsin."]
+    rows, checks, details = [], [], []
+    ma = c.tail(20).mean()
+    relative = c.iloc[-1]/c.iloc[-21] - spy.iloc[-1]/spy.iloc[-21]
+    flow = v.iloc[-1]/v.iloc[-21:-1].mean()
+    floor = panel("Low").tail(5).min()
+    lines.append("Har qatorda yopilish narxi va modelning taxminiy sof natijasi.")
+    lines.append("Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.")
     end = len(c)-1
     for h in HORIZONS:
         x = features(c, v, spy, h)
@@ -95,18 +122,33 @@ def run():
                 past.append([np.mean(vals > 0), vals.mean(), base])
                 checks.append([h, dates[t], *past[-1], ",".join(c.columns[ids])])
         win, avg, base = np.mean(past, axis=0)
+        _, _, contributions = estimate(x, y, end, h, explain=True)
+        worst = min(a[1] for a in past)
         lines.append(f"\n{h} kun • {len(past)} davr • TOP 5 yutuq {win:.0%} • o‘rtacha {avg:+.2%} • bozor tanlamasi {base:+.2%}")
+        lines.append(f"Eng yomon TOP 5 davri {worst:+.2%}")
         if avg <= max(0, base):
             lines.append("⚠ Tarixiy ustunlik ko‘rinmadi")
         for i in sorted(eligible, key=lambda i: (p[i], r[i]), reverse=True):
             s = c.columns[i]
             rows.append([h, s, c.iloc[-1,i], p[i], r[i]])
             if i in ids:
-                lines.append(f"{s}  ${c.iloc[-1,i]:.2f}  {p[i]:.1%}  {r[i]:+.2%}")
-    lines.append("\nKeyingi ochilish → muddat oxiridagi yopilish. Xarajat 0.20%. Hozirgi indeks tarkibi, taxminan 1 yil sinov. Ehtimollar kalibrlanmagan. Hisobot sanalari va halollikni alohida tekshiring.")
+                price = c.iloc[-1,i]
+                status = verdict(avg, base, len(past), r[i], price, ma[s], relative[s], flow[s])
+                lines.append(f"{s}  ${price:.2f}  {r[i]:+.2%}  {status.split(' •')[0]}")
+                parts = contributions[i]
+                drivers = [FACTORS[j] for j in np.argsort(-parts) if parts[j] > 0 and j != 5][:2]
+                details.extend([f"\n{s} • {h} kun • {status}",
+                    "Modelga ijobiy ta’sir: " + (", ".join(drivers) or "aniqlanmadi"),
+                    f"20 kun: {price/c[s].iloc[-21]-1:+.1%} | SPYdan farqi {100*relative[s]:+.1f} foiz bandi",
+                    f"20 kunlik o‘rtacha narx ${ma[s]:.2f} | hajm odatdagidan {flow[s]:.2f}x",
+                    f"5 kunlik minimum ${floor[s]:.2f} ostida yopilsa, qayta baholash kerak."])
+    lines.append("\nKeyingi ochilish → muddat oxiridagi yopilish. Xarajat 0.20%. Hozirgi indeks tarkibi, taxminan 1 yil sinov. Tanlovda omon qolgan kompaniyalar ta’siri bor.")
     pd.DataFrame(rows, columns=["days","ticker","close","estimate","net"]).to_csv("radar.csv", index=False)
     pd.DataFrame(checks, columns=["days","date","win","net","baseline","tickers"]).to_csv("radar-check.csv", index=False)
     report = "\n".join(lines)
+    with open("telegram.txt", "w") as f:
+        f.write(report + "\nSabablar: https://github.com/pensiyadashboard/aksiya/blob/radar-latest/RADAR.md")
+    report += "\n\nNIMA UCHUN TANLANDI?\n" + "\n".join(details)
     print(report)
     with open("radar.txt", "w") as f:
         f.write(report)
@@ -117,14 +159,15 @@ def run():
 
 def notify():
     import re
-    with open("radar.txt") as f:
+    with open("telegram.txt") as f:
         msg = f.read()
     msg = re.sub(r"^([A-Z.-]+)  \$", lambda m: m[1]+" ("+halal_status(m[1])+") $", msg, flags=re.M)
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chats = scanner.resolve_target_chat_ids()
     if not token or not chats:
         raise ValueError("Telegram sozlanmagan")
-    deliveries = [tg_send.send_message(token, chat, msg) for chat in chats]
+    deliveries = [tg_send.send_message(token, chat, msg, reply_markup={"inline_keyboard": [[{
+        "text": "📊 To‘liq tahlil", "url": "https://github.com/pensiyadashboard/aksiya/blob/radar-latest/RADAR.md"}]]}) for chat in chats]
     if not all(d.ok and d.sent for d in deliveries):
         raise RuntimeError("Telegram yetkazilmadi")
 
