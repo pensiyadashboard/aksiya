@@ -152,8 +152,8 @@ def assess_entry(ticker, df, market, fund, h, day):
         return dict(result, reject="Kompaniya hisoboti yaqin")
     if not fund.data_ok or row.coverage < 75:
         return dict(result, wait=f"Moliyaviy ma’lumot {row.coverage:.0f}% (kamida 75% kerak)")
-    if (fund.extra or {}).get("peDerived") and row.coverage < 85:
-        return dict(result, wait="P/E taxminiy, qolgan ko‘rsatkichlar yetarli emas")
+    if (fund.extra or {}).get("peDerived") and not fund.extra.get("sharesChecked") and row.coverage - 10 < 75:
+        return dict(result, wait="P/E uchun so‘nggi aksiya soni tasdiqlanmadi")
     if fund.days_to_earnings is None:
         return dict(result, wait="Keyingi hisobot sanasi noma’lum")
     if row.signal != "KUCHLI KIRISH":
