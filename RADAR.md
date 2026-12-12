@@ -8,7 +8,7 @@ Kuzatuv • V5 savdo signali emas. Yangiliklar, hisobot sanasi va halollik teksh
 Har qatorda yopilish narxi va modelning taxminiy sof natijasi.
 Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.
 
-3 kun • 84 davr • TOP 5 yutuq 53% • o‘rtacha +0.76% • bozor tanlamasi -0.05%
+3 kun • 84 davr • TOP 5 yutuq 53% • o‘rtacha +0.77% • bozor tanlamasi -0.05%
 Eng yomon TOP 5 davri -14.55%
 BHF  $26.83  +0.92%  KUTISH
 RH  $64.46  +0.92%  KUTISH
@@ -16,7 +16,7 @@ DELL  $300.80  +0.91%  KUTISH
 CIEN  $243.01  +0.88%  KUTISH
 DDOG  $165.35  +0.87%  KUTISH
 
-5 kun • 50 davr • TOP 5 yutuq 48% • o‘rtacha +0.71% • bozor tanlamasi +0.00%
+5 kun • 50 davr • TOP 5 yutuq 48% • o‘rtacha +0.64% • bozor tanlamasi +0.00%
 Eng yomon TOP 5 davri -15.00%
 RH  $64.46  +1.47%  KUTISH
 BHF  $26.83  +1.47%  KUTISH
@@ -165,4 +165,4 @@ Modelga ijobiy ta’sir: 2 kunlik harakat, nisbiy hajm
 5 kunlik minimum $123.24 ostida yopilsa, qayta baholash kerak.
 ~~~
 
-[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48944418649)
+[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48946036433)
