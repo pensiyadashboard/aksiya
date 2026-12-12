@@ -66,3 +66,15 @@ def test_quarters():
     assert derive(t.drop(columns=dates[2]),t,t,date(2026,12,12),80)==({},None)
     t.loc["Free Cash Flow",dates[1]]=float("nan")
     assert "freeCashflow" not in derive(t,t,t,date(2026,12,12),80)[0]
+
+
+def test_operating_revenue_and_pe_basis():
+    from statements import derive
+    import pandas as pd
+    dates = pd.to_datetime(["2026-09-30","2026-06-30","2026-03-31","2025-12-31","2025-09-30"])
+    frame = pd.DataFrame([[100]*5,[10]*5,[20]*5,[8]*5,[50]*5,[10]*5,[10]*5,[8]*5],
+        index=["Operating Revenue","Net Income","Operating Income","Free Cash Flow","Stockholders Equity",
+               "Total Debt","Ordinary Shares Number","Net Income Common Stockholders"],columns=dates)
+    x,_=derive(frame,frame,frame,date(2026,12,12),32)
+    assert x["operatingRevenueUsed"] and x["totalRevenue"]==400
+    assert x["peDerived"] and x["trailingPE"]==10
