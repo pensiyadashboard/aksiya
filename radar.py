@@ -96,6 +96,48 @@ def select(mask, p, r):
     return sorted(pool, key=lambda i: (p[i], r[i]), reverse=True)[:K]
 
 
+def assess_entry(ticker, df, market, fund, h, day):
+    if scanner.SCORING_MODE != "v5" or any(
+            t not in market or len(market[t]) < 260 or market[t].index[-1] != day
+            for t in ("SPY","QQQ")):
+        return {"wait": "Bozor ma’lumoti to‘liq emas"}
+    if len(df) < 260 or df.index[-1] != day:
+        return {"wait": "V5 uchun narx tarixi yetarli emas"}
+    _, size, _ = scanner.assess_market_regime(market)
+    ind = scanner.compute_indicators(df)
+    spy = market["SPY"]
+    tech = scanner.technical_v5(ind, scanner.rolling_rs_vs_spy(ind, spy), scanner.dist_52w_series(ind))
+    rs, dist = scanner.compute_relative_strength(df, *scanner.compute_spy_returns(market))
+    wr, pf, trades = scanner.quick_backtest(df, spy, max_hold_days=h, commission_pct=COST/2)
+    if not all(np.isfinite(z) for z in (tech.iloc[-1], rs, dist, wr, pf, size)):
+        return {"wait": "Ko‘rsatkichlar to‘liq emas"}
+    row = scanner.build_candidate(ticker, df, round(float(tech.iloc[-1])), rs, dist, ind.iloc[-1],
+                                  fund, 10000, .01, size, wr, pf, trades)
+    result = {"stats": f"{trades} tarixiy savdo, {wr:.0f}% foydali"}
+    if row.news_status == "ok" and row.news_score < 40:
+        return dict(result, reject="Salbiy yangilik belgisi")
+    if fund.earnings_risk_15d:
+        return dict(result, reject="Kompaniya hisoboti yaqin")
+    if row.signal != "KUCHLI KIRISH":
+        return dict(result, wait=row.decision_reason or "V5 tasdiqlamadi")
+    if row.news_status != "ok" or not fund.data_ok or fund.days_to_earnings is None:
+        return dict(result, wait="Yangilik yoki hisobot sanasi tasdiqlanmadi")
+    if not (row.shares > 0 and 0 < row.stop_loss < row.entry_price < row.take_profit
+            and np.isfinite(row.take_profit)):
+        return dict(result, reject="Risk chegarasi mos emas")
+    return dict(result, plan=f"Kirish ${row.entry_price:.2f} · Stop ${row.stop_loss:.2f} · Maqsad ${row.take_profit:.2f}")
+
+
+def decision(item):
+    if item.get("reject"):
+        return 2, "🔴 KIRMASLIK", item["reject"]
+    if item.get("wait") or not item.get("plan"):
+        return 1, "🟡 KUTISH", item.get("wait", "Tasdiq yetishmaydi").split(";")[0]
+    if halal_status(item["symbol"]) != "Tasdiqlangan":
+        return 1, "🟡 KUTISH", "Halollik tasdiqlanmagan"
+    return 0, "🟢 KIRISH · virtual", item["plan"]
+
+
 def run():
     import exchange_calendars as xc
     now = datetime.now(ZoneInfo("America/New_York"))
@@ -106,7 +148,7 @@ def run():
     companies = {}
     exchanges = us_equities.directory(companies)
     names = sorted(exchanges)
-    data = scanner.download_prices_batched(["SPY"] + names, period="5y", min_rows=1)
+    data = scanner.download_prices_batched(["SPY", "QQQ"] + names, period="5y", min_rows=1)
     missed = sorted(set(names) - data.keys())
     if 0 < len(missed) <= len(names)*.25:
         data.update(scanner.download_prices_batched(missed, period="5y", min_rows=1, attempts=1))
@@ -185,7 +227,7 @@ def run():
         if not qualified:
             summary.append("KUTISH")
         brief[h] = []
-        for i in sorted(qualified, key=lambda i: (p[i], r[i]), reverse=True)[:3]:
+        for pos, i in enumerate(sorted(qualified, key=lambda i: (p[i], r[i]), reverse=True)):
             finalists.add(c.columns[i])
             symbol = c.columns[i]
             close = c.iloc[-1,i]
@@ -199,7 +241,8 @@ def run():
             }[qualified[i][0]]
             brief[h].append(dict(symbol=symbol, name=companies.get(symbol, ""),
                                  close=float(close), why=reason))
-            summary.append(f"{c.columns[i]}  ${c.iloc[-1,i]:.2f}  "+", ".join(qualified[i]))
+            if pos < 3:
+                summary.append(f"{c.columns[i]}  ${c.iloc[-1,i]:.2f}  "+", ".join(qualified[i]))
         win, avg, base = np.mean(past, axis=0)
         _, _, contributions = estimate(x, y, end, h, explain=True)
         worst = min(a[1] for a in past)
@@ -230,9 +273,12 @@ def run():
         *summary, "\nNarx sakrashi yangilik tasdig‘i emas. Hisobot sanasi, yangiliklar va halollikni tekshiring.",
         "Sinov: 2 yil, xarajat 0.20%, joriy listing tarkibi."])
     context = []
+    funds = {}
+    market = {t: data[t].loc[:dates[-1]] for t in ("SPY", "QQQ") if t in data}
     for ticker in sorted(finalists):
         try:
             fund = scanner.fetch_fundamental(ticker)
+            funds[ticker] = fund
             score, cover = scanner.fundamental_v5(fund)
             _, note, status = scanner.news_context(ticker)
             earnings = fund.days_to_earnings
@@ -240,6 +286,19 @@ def run():
             context.append(f"{ticker} • fundamental {label} • hisobotgacha {str(earnings)+' kun' if earnings is not None else 'noma’lum'} • {note if status != 'error' else 'yangilik noma’lum'}")
         except Exception as exc:
             context.append(f"{ticker} • qo‘shimcha tekshiruv bajarilmadi ({type(exc).__name__})")
+    checks_v5 = ["", "V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi"]
+    for h, items in brief.items():
+        for item in items:
+            ticker = item["symbol"]
+            try:
+                item.update(assess_entry(ticker, data[ticker].loc[:dates[-1]], market, funds[ticker], h, dates[-1]))
+            except Exception as exc:
+                print("V5 check", ticker, type(exc).__name__, str(exc)[:100])
+                item["wait"] = "V5 tekshiruvi tugamadi"
+            why = item.get("reject") or item.get("wait") or item.get("plan")
+            state = "KIRMASLIK" if item.get("reject") else ("KUTISH" if item.get("wait") else "V5 sharti o‘tdi")
+            checks_v5.append(f"{h} kun · {ticker} · {state} · {why} · {item.get('stats', '')}")
+    report += "\n" + "\n".join(checks_v5)
     full = "\n".join(["\nQAMROV • birinchi mos sabab", coverage,
                        "Nasdaq Trader • oddiy aksiyalar nomi bo‘yicha saralandi. OTC, ETF va imtiyozli aksiyalar kiritilmagan.",
                        "\nQo‘shimcha tekshiruv • reytingga kirmaydi", *context, *extra, "\nHar strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.",
@@ -259,12 +318,12 @@ def run():
 def digest(date, picks):
     from html import escape
     lines = [f"🇺🇸 <b>AQSh aksiyalari · {escape(date)}</b>",
-             "🟡 <b>Hozircha kuzating.</b> Radar xaridni tasdiqlamaydi.",
-             "Har muddat uchun birinchi nomzod va yopilish narxi"]
+             "Virtual savdo · muddat va yopilish narxi"]
     unknown = []
     for h in HORIZONS:
         lines.append("")
-        for item in picks.get(str(h), picks.get(h, [])):
+        items = picks.get(str(h), picks.get(h, []))
+        for item in sorted(items, key=lambda x: decision(x)[0] if isinstance(x, dict) else 1):
             if isinstance(item, str):
                 item = {"symbol": item}
             symbol = item["symbol"]
@@ -276,6 +335,8 @@ def digest(date, picks):
             name = escape(item.get("name", ""))
             price = f" · ${item['close']:.2f}" if "close" in item else ""
             lines.append(f"<b>{h} kun · {escape(symbol)}{price}</b>")
+            _, label, cause = decision(item)
+            lines.append(f"<b>{label}</b> · {escape(cause)}")
             if name:
                 lines.append(name)
             if item.get("why"):
