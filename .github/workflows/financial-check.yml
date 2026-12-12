@@ -34,5 +34,11 @@ jobs:
               import statements, scanner
               for s in ("PLAB","BKNG"):
                   f=scanner.FundamentalMetrics()
-                  print(s,statements.fill(f,s,scanner.EARNINGS_WINDOW_DAYS),scanner.fundamental_v5(f))
+                  print(s,statements.fill(f,s,scanner.EARNINGS_WINDOW_DAYS,100),scanner.fundamental_v5(f),f.extra)
+                  t=yf.Ticker(s)
+                  for frame in (t.quarterly_income_stmt,t.quarterly_cashflow,t.quarterly_balance_sheet):
+                      for key in ("Net Income","Operating Income","Total Revenue","Diluted EPS","Free Cash Flow","Total Debt","Stockholders Equity"):
+                          if key in frame.index:
+                              print(key,frame.loc[key].tolist())
+                  print("annual",t.income_stmt.shape,t.balance_sheet.shape)
           PY
