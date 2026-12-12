@@ -124,8 +124,8 @@ def test_cutoffs_and_coverage(tmp_path, monkeypatch):
 def test_short_digest(monkeypatch):
     monkeypatch.setattr(radar, "halal_status", lambda s: {"BAD":"Mos emas", "OK":"Tasdiqlangan"}.get(s, "Noma’lum"))
     msg = radar.digest("11.12.2026", {str(h): ["BAD","OK","CORT"] for h in radar.HORIZONS})
-    assert "BAD" not in msg and "OK ✓" in msg
-    assert len(msg) < 400 and msg.count("CORT") == 4
+    assert "BAD" not in msg and "OK" in msg
+    assert len(msg) < 400 and "CORT" not in msg
     assert radar.digest("11.12.2026", {}).count("Nomzod yo‘q") == 4
 
 
@@ -137,3 +137,20 @@ def test_quiet_paper_scan():
     for failed, degraded in [(True,False),(False,True)]:
         msg = compact_notice([item], failed, degraded)
         assert "⚠" in msg and "ABC" not in msg
+
+
+def test_digest_real_cards(monkeypatch):
+    monkeypatch.setattr(radar, "halal_status", lambda s: "Noma’lum")
+    row = dict(symbol="XYZ", name="X & Y", close=21.3, why="5 kunda 3% o‘sdi.")
+    msg = radar.digest("11.12.2026", {"3": [row], "15": [row]})
+    assert "X &amp; Y" in msg and "$21.30" in msg and row["why"] in msg
+    assert msg.count("Halolligi tasdiqlanmagan: XYZ.") == 1
+    assert msg.count("Nomzod yo‘q") == 2
+    assert len(msg) < 900
+
+
+def test_company_label():
+    import us_equities
+    labels = {}
+    us_equities.parse("Symbol|Security Name|Test Issue|ETF\nPLAB|Photronics, Inc. - Common Stock|N|N", labels)
+    assert labels["PLAB"] == "Photronics, Inc."
