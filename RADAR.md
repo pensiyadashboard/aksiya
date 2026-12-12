@@ -30,6 +30,14 @@ FUL  $47.96  Burilish
 Narx sakrashi yangilik tasdig‘i emas. Hisobot sanasi, yangiliklar va halollikni tekshiring.
 Sinov: 2 yil, xarajat 0.20%, joriy listing tarkibi.
 
+MUDDAT SINOVI • avvalgi → yangi
+V5 dan oldingi birinchi nomzod. Ikkala usul uchun bir xil sanalar, keyingi ochilishdan muddat oxirigacha, xarajat 0.20%.
+Faqat o‘sha kuni mavjud narx va hajm. Joriy birja ro‘yxati ishlatilgan. Fundamental filtrlar va stoplar bu sinovga kirmaydi.
+3 kun • Hajm va 2 kunlik narx harakati • 92 davr • sof -1.34% → +0.03% • foydali 45.7% → 52.2% • eng yomon -90.71% → -17.51% • avvalgi tartib
+5 kun • 5 kunlik o‘sish va hajm • 83 davr • sof -0.02% → -0.74% • foydali 45.8% → 39.8% • eng yomon -9.01% → -15.70% • avvalgi tartib
+10 kun • 10 va 60 kunlik trend, past tebranish • 48 davr • sof -1.11% → -0.90% • foydali 47.9% → 45.8% • eng yomon -21.99% → -20.40% • avvalgi tartib
+15 kun • 60 kunlik trend va past tebranish • 31 davr • sof -0.57% → -0.65% • foydali 41.9% → 51.6% • eng yomon -11.90% → -12.15% • avvalgi tartib
+
 V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi
 3 kun · PLAB · KUTISH · P/E uchun so‘nggi aksiya soni tasdiqlanmadi · 89 tarixiy savdo, 49% foydali
 3 kun · ASTH · KUTISH · fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 105 tarixiy savdo, 39% foydali
@@ -42,7 +50,7 @@ V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi
 3 kun · MICC · KUTISH · V5 uchun narx tarixi yetarli emas · 
 3 kun · SLG · KUTISH · zarar ko'rmoqda; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 118 tarixiy savdo, 48% foydali
 5 kun · XENE · KUTISH · Moliyaviy ma’lumot 30% (kamida 75% kerak) · 75 tarixiy savdo, 43% foydali
-5 kun · CIM · KUTISH · Moliyaviy ma’lumot 55% (kamida 75% kerak) · 65 tarixiy savdo, 48% foydali
+5 kun · CIM · KUTISH · Moliyaviy ma’lumot 55% (kamida 75% kerak) · 66 tarixiy savdo, 46% foydali
 5 kun · CORT · KUTISH · tarixiy dalil zaif; ball yetarli emas · 100 tarixiy savdo, 57% foydali
 5 kun · FRVO · KUTISH · V5 uchun narx tarixi yetarli emas · 
 5 kun · DX · KUTISH · Moliyaviy ma’lumot 60% (kamida 75% kerak) · 93 tarixiy savdo, 52% foydali
@@ -107,7 +115,7 @@ XENE • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E hisobla
 3 kun • strategiyalar bo‘yicha tarixiy sinov
 Momentum • 139 davr • sof -0.19% • tanlama -0.09% • foydali 48% • eng yomon -17.79%
   SAFT, HSY, SNDA, ARX, BRVE • kutish
-Yorib chiqish • 73 davr • sof +0.36% • tanlama -0.01% • foydali 47% • eng yomon -10.46%
+Yorib chiqish • 73 davr • sof +0.34% • tanlama -0.01% • foydali 46% • eng yomon -10.46%
   SNDA, KMT, CHEF, MICC, SLG • kuzatuv mezonidan o‘tdi
 Chekinish • 119 davr • sof -0.07% • tanlama -0.13% • foydali 48% • eng yomon -13.40%
   FLR, PAY, GKOS, COAG, CHRW • kutish
@@ -141,7 +149,7 @@ Chekinish • 48 davr • sof +0.08% • tanlama -0.09% • foydali 50% • eng 
   PEN, BNL, AMH, VMRK, PAY • kuzatuv mezonidan o‘tdi
 Burilish • 47 davr • sof -0.08% • tanlama -0.08% • foydali 47% • eng yomon -25.11%
   CLDX, CORT, ASTH, RIVN, FUL • kutish
-Narx sakrashi • 43 davr • sof -0.10% • tanlama -0.58% • foydali 47% • eng yomon -16.29%
+Narx sakrashi • 43 davr • sof -0.13% • tanlama -0.58% • foydali 46% • eng yomon -16.29%
   BKNG, AFRM, EBAY, DAL, META • kutish
 Nisbiy kuch • 50 davr • sof -0.32% • tanlama -0.09% • foydali 50% • eng yomon -14.62%
   CIM, NFLX, XENE, DX, LAD • kutish
@@ -155,7 +163,7 @@ Chekinish • 30 davr • sof +0.25% • tanlama +0.26% • foydali 48% • eng 
   PEN, LNTH, VMRK, UDR, VTR • kutish
 Burilish • 31 davr • sof +0.06% • tanlama -0.06% • foydali 45% • eng yomon -16.07%
   CLDX, FUL, MIDD, FOXF, SIBN • kuzatuv mezonidan o‘tdi
-Narx sakrashi • 30 davr • sof +1.39% • tanlama -0.23% • foydali 56% • eng yomon -11.56%
+Narx sakrashi • 30 davr • sof +1.27% • tanlama -0.23% • foydali 55% • eng yomon -11.56%
   BKNG, DAL, LUV, FER, EBAY • kuzatuv mezonidan o‘tdi
 Nisbiy kuch • 31 davr • sof -0.15% • tanlama -0.06% • foydali 52% • eng yomon -7.41%
   BWIN, PEN, ARX, LAD, DX • kutish
@@ -328,4 +336,4 @@ Modelga ijobiy ta’sir: 20 kunlik tebranish, 2 kunlik harakat
 5 kunlik minimum $8.02 ostida yopilsa, qayta baholash kerak.
 ~~~
 
-[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48960779130)
+[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48962660457)
