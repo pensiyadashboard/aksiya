@@ -1666,6 +1666,19 @@ def block_new_orders(results: List["CandidateResult"], reason: str) -> None:
         r.size_note = f"signal bekor: {reason}"
 
 
+def compact_notice(entries, failed, degraded):
+    if failed:
+        return "⚠️ <b>V5 tekshiruvi yakunlanmadi.</b> Yangi signal tasdiqlanmadi. GitHub jurnalini tekshiring."
+    if degraded:
+        return "⚠️ V5 ma’lumotlari to‘liq emas. Yangi signal berilmadi."
+    if not entries:
+        return ""
+    lines = ["📒 <b>V5 · Virtual savdo</b>", "Yangi signal · haqiqiy buyurtma berilmadi."]
+    for e in entries:
+        lines.append(f"<b>{html.escape(e['ticker'])}</b> · kirish ${e['entry']:.2f} · stop ${e['stop']:.2f} · maqsad ${e['target']:.2f}")
+    return "\n".join(lines)
+
+
 def run_pipeline(
     capital: float,
     risk_pct: float,
@@ -1674,6 +1687,7 @@ def run_pipeline(
     demo: bool,
     check_ticker: Optional[str] = None,
     top_n: int = 10,
+    compact: bool = False,
 ) -> List[CandidateResult]:
     global LAST_DELIVERY, STATE_FAILURE, UNIVERSE_STATUS
     LAST_DELIVERY = None
@@ -1714,6 +1728,7 @@ def run_pipeline(
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_ids = resolve_target_chat_ids()
     ctx = load_trading_context(demo)
+    fresh_entries = []
     journal_saved = False
     scan_errors: List[str] = []
     print(f"Rejim: {ctx.mode} ({ctx.mode_note}); mavjud portfel manbai: {ctx.exposure.source}")
@@ -1835,7 +1850,9 @@ def run_pipeline(
             if universe_degraded:
                 print("Ro'yxat to'liq emas: yangi signallar jurnalga yozilmadi, faqat mavjudlari yangilandi.")
             else:
+                before = len(ctx.journal.get("entries", []))
                 counts = pj.record_scan(ctx.journal, signal_date, ctx.mode, market_code, top_results, evaluated, SCORING_MODE)
+                fresh_entries = [e for e in ctx.journal.get("entries", [])[before:] if e["status"] == "pending"]
                 print(f"Paper jurnal yozuvi ({signal_date}): {counts}")
             journal_saved = persist_journal(ctx)
             if journal_saved:
@@ -1929,7 +1946,15 @@ def run_pipeline(
         print(msgs[0][:650])
 
     journal_docs = [(PAPER_JOURNAL_CSV, "📒 Paper jurnal (barcha signallar va rad etilganlar)", "text/csv")] if journal_saved and not single else []
-    if token and chat_ids and top_results and not demo:
+    brief_mode = compact and not single and not demo and sec_key == "all" and ctx.paper
+    if brief_mode:
+        notice = compact_notice(fresh_entries if journal_saved else [], bool(ctx.fatal or scan_errors), universe_degraded)
+        if notice and token and chat_ids:
+            LAST_DELIVERY = send_status_message(token, list(dict.fromkeys(chat_ids)), notice)
+            print(LAST_DELIVERY.summary())
+        else:
+            print("V5 ixcham rejim: qo‘shimcha xabar yuborilmadi.")
+    elif token and chat_ids and top_results and not demo:
         LAST_DELIVERY = send_telegram_report(
             token, chat_ids, top_results, stock_count, shortlist_count, capital, risk_pct, size_mult, market_line, sector_label, csv_path, single,
             paper=ctx.paper, extra_documents=journal_docs,
@@ -1953,7 +1978,7 @@ def run_pipeline(
     # OPTIONAL RESEARCH REPORT: data quality is independent of PAPER order selection.
     # No ranking is emitted from failed/degraded scans, and no claim about
     # strategy profitability or actual paper execution is made.
-    if (not single and not demo and SCORING_MODE == "v5"
+    if (not brief_mode and not single and not demo and SCORING_MODE == "v5"
             and token and chat_ids and evaluated):
         import watchlist
         ranked_market_ok = {"SPY", "QQQ"}.issubset(price_map) and size_mult > 0
@@ -2015,6 +2040,7 @@ def main() -> None:
         sector_filter=sector_filter,
         demo=args.demo,
         check_ticker=check_ticker or None,
+        compact=os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("PAPER_JOURNAL_INIT") != "true",
         top_n=top_n,
     )
     if STATE_FAILURE:
