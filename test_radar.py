@@ -85,3 +85,35 @@ def test_setup_signals_cannot_see_future():
     assert len(a) == 6
     for name in a:
         pd.testing.assert_frame_equal(a[name].iloc[:80], b[name].iloc[:80])
+
+
+def test_directory_both_formats():
+    from us_equities import parse
+    assert parse("""Symbol|Security Name|Test Issue|ETF
+AAPL|Apple Inc. - Common Stock|N|N
+FAKE|Test Common Stock|Y|N
+ABCW|Warrants to purchase common stock|N|N
+ETF|Test common shares|N|Y
+""") == {"AAPL":"Q"}
+    assert parse("""ACT Symbol|Security Name|Exchange|ETF|Test Issue
+BRK.B|Berkshire Class B Common Stock|N|N|N
+XX|Series A Preferred Stock|A|N|N
+ZZ|Depositary Shares representing Ordinary Shares|N|N|N
+""") == {"BRK-B":"N"}
+
+
+def test_cutoffs_and_coverage(tmp_path, monkeypatch):
+    import us_equities
+    monkeypatch.chdir(tmp_path)
+    c = pd.DataFrame(np.full((61, 5), 5.), columns=list("ABCDE"))
+    v = c * 400000
+    c.loc[0,"B"] = np.nan
+    c.loc[60,"C"] = 4.99
+    v["D"] = 100
+    c.loc[60,"E"] = np.nan
+    names = list("ABCDEF")
+    us_equities.audit(names, dict.fromkeys(names, "Q"), c, v)
+    result = pd.read_csv("radar-coverage.csv")
+    assert result.reason.nunique() == 6
+    assert result.reason[0] == "Yaroqli"
+    assert np.isfinite(radar.features(c,v,c.A,3)[-1,:,0]).tolist() == [True,False,False,False,False]
