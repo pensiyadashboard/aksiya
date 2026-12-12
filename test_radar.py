@@ -55,15 +55,17 @@ def test_explanations_do_not_change_rank():
 
 def test_telegram_button(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    (tmp_path/"telegram.txt").write_text("ABC  $50.00")
+    (tmp_path/"telegram.txt").write_text('{"date":"11.12.2026","picks":{"3":["ABC"],"5":[],"10":[],"15":[]}}')
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "fake")
-    monkeypatch.setenv("TARGET_CHAT_ID", "123")
+    monkeypatch.setenv("TARGET_CHAT_ID", "123,123")
     sent = []
     def fake_send(token, chat, msg, reply_markup):
+        assert "ABC" in msg and "15 kun" in msg and "https://" not in msg
         sent.append(reply_markup["inline_keyboard"][0][0]["url"])
         return radar.tg_send.Delivery(sent=1)
     monkeypatch.setattr(radar.tg_send, "send_message", fake_send)
     radar.notify()
+    assert len(sent) == 1
     assert sent[0].endswith("/radar-latest/RADAR.md")
 
 
@@ -117,3 +119,21 @@ def test_cutoffs_and_coverage(tmp_path, monkeypatch):
     assert result.reason.nunique() == 6
     assert result.reason[0] == "Yaroqli"
     assert np.isfinite(radar.features(c,v,c.A,3)[-1,:,0]).tolist() == [True,False,False,False,False]
+
+
+def test_short_digest(monkeypatch):
+    monkeypatch.setattr(radar, "halal_status", lambda s: {"BAD":"Mos emas", "OK":"Tasdiqlangan"}.get(s, "Noma’lum"))
+    msg = radar.digest("11.12.2026", {str(h): ["BAD","OK","CORT"] for h in radar.HORIZONS})
+    assert "BAD" not in msg and "OK ✓" in msg
+    assert len(msg) < 400 and msg.count("CORT") == 4
+    assert radar.digest("11.12.2026", {}).count("Nomzod yo‘q") == 4
+
+
+def test_quiet_paper_scan():
+    from scanner import compact_notice
+    assert not compact_notice([], False, False)
+    item = dict(ticker="ABC", entry=10., stop=9., target=12.)
+    assert "ABC" in compact_notice([item], False, False)
+    for failed, degraded in [(True,False),(False,True)]:
+        msg = compact_notice([item], failed, degraded)
+        assert "⚠" in msg and "ABC" not in msg
