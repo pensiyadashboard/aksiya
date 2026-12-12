@@ -73,6 +73,28 @@ def features(c, v, spy, h):
                      regime, trend*regime, mom*flow, mom*mom], axis=-1)
 
 
+def setups(c, o, v, spy):
+    ma = c.rolling(20).mean()
+    trend = ma > c.rolling(50).mean()
+    flow = v / v.shift().rolling(20).mean()
+    rel = (c/c.shift(20)).sub(spy/spy.shift(20), axis=0)
+    strong = (rel > 0) & (c > ma)
+    up = c > c.shift()
+    return {
+        "Momentum": strong & trend & (c > c.shift(5)) & (flow >= 1),
+        "Yorib chiqish": (c > c.shift().rolling(20).max()) & (flow >= 1.3),
+        "Chekinish": trend & strong & up & (c <= 1.03*ma) & (c < c.shift(5)),
+        "Burilish": (c.shift() < .95*c.shift(6)) & (c > c.shift().rolling(2).max()) & (flow >= 1.1),
+        "Narx sakrashi": (o > 1.02*c.shift()) & (c > o) & (flow >= 1.5),
+        "Nisbiy kuch": strong & (rel >= .05) & up & (flow >= 1),
+    }
+
+
+def select(mask, p, r):
+    pool = np.flatnonzero(mask & np.isfinite(p) & np.isfinite(r) & (r > 0))
+    return sorted(pool, key=lambda i: (p[i], r[i]), reverse=True)[:K]
+
+
 def run():
     import exchange_calendars as xc
     now = datetime.now(ZoneInfo("America/New_York"))
@@ -105,22 +127,56 @@ def run():
     lines.append("Har qatorda yopilish narxi va modelning taxminiy sof natijasi.")
     lines.append("Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.")
     end = len(c)-1
+    masks = {k: a.to_numpy() for k,a in setups(c,o,v,spy).items()}
+    audit, summary, extra = [], [], []
     for h in HORIZONS:
+        history = {k: [] for k in masks}
         x = features(c, v, spy, h)
         y = outcome(c, o, h).to_numpy()
         past = []
-        for t in range(end-(252//h)*h, end+1, h):
+        for t in range(end-(504//h)*h, end+1, h):
             p, r = estimate(x, y, t, h)
             eligible = np.flatnonzero(np.isfinite(p))
+            benchmark = np.nan_to_num(y[t, eligible], nan=-1.).mean() if t < end else None
+            choices = {}
+            for key, mask in masks.items():
+                picks = select(mask[t], p, r)
+                if t == end:
+                    choices[key] = picks
+                elif picks:
+                    net = np.nan_to_num(y[t, picks], nan=-1.)
+                    history[key].append((net.mean(), benchmark, (net > 0).mean()))
+                    audit.append([dates[t], h, key, ",".join(c.columns[picks]), *history[key][-1]])
             ids = sorted(eligible, key=lambda i: (p[i], r[i]), reverse=True)[:K]
             if len(ids) < K:
                 raise ValueError("Yetarli nomzod yo‘q")
             if t < end:
                 # Penalize unavailable exits among selected positions.
                 vals = np.nan_to_num(y[t, ids], nan=-1.)
-                base = np.nanmean(y[t, eligible])
+                base = benchmark
                 past.append([np.mean(vals > 0), vals.mean(), base])
                 checks.append([h, dates[t], *past[-1], ",".join(c.columns[ids])])
+        qualified = {}
+        extra.append(f"\n{h} kun • strategiyalar bo‘yicha tarixiy sinov")
+        for key, picks in choices.items():
+            sample = history[key]
+            if not sample:
+                extra.append(key+" • tarix yetarli emas")
+                continue
+            ret, ref, hit = np.mean(sample, axis=0)
+            worst_set = min(a[0] for a in sample)
+            enough = len(sample) >= 20 and ret > max(0, ref)
+            extra.append(f"{key} • {len(sample)} davr • sof {ret:+.2%} • tanlama {ref:+.2%} • foydali {hit:.0%} • eng yomon {worst_set:+.2%}")
+            extra.append("  "+(", ".join(c.columns[picks]) or "Bugun mos kelmadi")+
+                         (" • kuzatuv mezonidan o‘tdi" if enough and picks else " • kutish"))
+            if enough:
+                for i in picks:
+                    qualified.setdefault(i, []).append(key)
+        summary.append(f"\n{h} kun • {len(eligible)} ta baholandi • {len(qualified)} ta kuzatuvda")
+        if not qualified:
+            summary.append("KUTISH")
+        for i in sorted(qualified, key=lambda i: (p[i], r[i]), reverse=True)[:3]:
+            summary.append(f"{c.columns[i]}  ${c.iloc[-1,i]:.2f}  "+", ".join(qualified[i]))
         win, avg, base = np.mean(past, axis=0)
         _, _, contributions = estimate(x, y, end, h, explain=True)
         worst = min(a[1] for a in past)
@@ -142,13 +198,19 @@ def run():
                     f"20 kun: {price/c[s].iloc[-21]-1:+.1%} | SPYdan farqi {100*relative[s]:+.1f} foiz bandi",
                     f"20 kunlik o‘rtacha narx ${ma[s]:.2f} | hajm odatdagidan {flow[s]:.2f}x",
                     f"5 kunlik minimum ${floor[s]:.2f} ostida yopilsa, qayta baholash kerak."])
-    lines.append("\nKeyingi ochilish → muddat oxiridagi yopilish. Xarajat 0.20%. Hozirgi indeks tarkibi, taxminan 1 yil sinov. Tanlovda omon qolgan kompaniyalar ta’siri bor.")
+    lines.append("\nKeyingi ochilish → muddat oxiridagi yopilish. Xarajat 0.20%. Hozirgi indeks tarkibi, taxminan 2 yil sinov. Tanlovda omon qolgan kompaniyalar ta’siri bor.")
     pd.DataFrame(rows, columns=["days","ticker","close","estimate","net"]).to_csv("radar.csv", index=False)
     pd.DataFrame(checks, columns=["days","date","win","net","baseline","tickers"]).to_csv("radar-check.csv", index=False)
-    report = "\n".join(lines)
+    pd.DataFrame(audit, columns=["date","days","strategy","tickers","net","baseline","win"]).to_csv("radar-strategy.csv", index=False)
+    report = "\n".join([title, "STRATEGIYALAR • KUZATUV • xarid signali emas",
+        "Kamida 20 faol davr, o‘rtacha sof natija musbat va tanlamadan yuqori. Har muddatda 3 tagacha nom.",
+        *summary, "\nNarx sakrashi yangilik tasdig‘i emas. Hisobot sanasi, yangiliklar va halollikni tekshiring.",
+        "Sinov: 2 yil, xarajat 0.20%, joriy indeks tarkibi."])
+    full = "\n".join([*extra, "\nHar strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.",
+                       "\nAVVALGI MODEL • alohida taqqoslash", *lines])
     with open("telegram.txt", "w") as f:
         f.write(report + "\nSabablar: https://github.com/pensiyadashboard/aksiya/blob/radar-latest/RADAR.md")
-    report += "\n\nNIMA UCHUN TANLANDI?\n" + "\n".join(details)
+    report += "\n"+full+"\n\nNIMA UCHUN TANLANDI?\n" + "\n".join(details)
     print(report)
     with open("radar.txt", "w") as f:
         f.write(report)
