@@ -8,7 +8,7 @@ Kuzatuv • V5 savdo signali emas. Yangiliklar, hisobot sanasi va halollik teksh
 Har qatorda yopilish narxi va modelning taxminiy sof natijasi.
 Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.
 
-3 kun • 84 davr • TOP 5 yutuq 53% • o‘rtacha +0.77% • bozor tanlamasi -0.05%
+3 kun • 84 davr • TOP 5 yutuq 53% • o‘rtacha +0.76% • bozor tanlamasi -0.05%
 Eng yomon TOP 5 davri -14.55%
 BHF  $26.83  +0.92%  KUTISH
 RH  $64.46  +0.92%  KUTISH
@@ -165,4 +165,4 @@ Modelga ijobiy ta’sir: 2 kunlik harakat, nisbiy hajm
 5 kunlik minimum $123.24 ostida yopilsa, qayta baholash kerak.
 ~~~
 
-[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48944403884)
+[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48944418649)
