@@ -10,7 +10,7 @@ NON_STOCK = re.compile(r"\b(warrants?|rights?|preferred|preference|debentures?|n
 EQUITY = re.compile(r"\b(common (?:stock|shares?|units? of beneficial interest)|ordinary shares?|voting shares?|shares of beneficial interest|capital stock|common equity|common shs)\b", re.I)
 
 
-def parse(text):
+def parse(text, companies=None):
     result = {}
     for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff")), delimiter="|"):
         ticker = (row.get("ACT Symbol") or row.get("Symbol") or "").strip()
@@ -21,17 +21,20 @@ def parse(text):
             continue
         if NON_STOCK.search(name) or not EQUITY.search(name):
             continue
+        if companies is not None:
+            label = re.split(r" - | (?:Class [A-Z] |Common Stock|Common Shares|Ordinary Shares)", name, maxsplit=1, flags=re.I)[0]
+            companies[ticker.replace(".", "-")] = label.strip()[:42]
         result[ticker.replace(".", "-")] = row.get("Listing Exchange") or row.get("Exchange") or "Q"
     return result
 
 
-def directory():
+def directory(companies=None):
     def get(file):
         resp = requests.get(ROOT+file+".txt", timeout=25)
         resp.raise_for_status()
         if "File Creation Time" not in resp.text:
             raise ValueError("Incomplete symbol list")
-        return parse(resp.text)
+        return parse(resp.text, companies)
     for files in [("nasdaqlisted", "otherlisted"), ("nasdaqtraded",)]:
         try:
             symbols = {}
