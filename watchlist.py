@@ -159,7 +159,7 @@ def historical_ranges(frame, price_date):
     return result
 
 
-def research_detail(c, frame=None, headlines=(), halal=None):
+def research_detail(c, frame=None, headlines=(), halal=None, spy=None):
     """Read-only facts and descriptive historical ranges, independent of order eligibility."""
     lines = [
         f"RSI14: {_fmt(getattr(c, 'rsi14', None))}; EMA20: {_fmt(getattr(c, 'ema20_support', None), 2)} USD",
@@ -186,6 +186,23 @@ def research_detail(c, frame=None, headlines=(), halal=None):
         else:
             lines.append(f"{label}: yetarli tarixiy namuna yoʻq")
     lines.append("Kelajak prognozi: mustaqil validatsiya yoʻq; tarixiy diapazon kelajak ehtimoli emas.")
+    if frame is not None and spy is not None:
+        from conditional_forecast import forecasts
+        model = forecasts(frame, spy, str(getattr(c, "price_date", "")))
+        lines.append("<b>Tajriba modeli: oʻxshash tarixiy holatlar</b>")
+        for h in (5, 15, 60):
+            p = model.get(h)
+            if not p:
+                lines.append(f"{h} sessiya: model uchun maʼlumot yetarli emas")
+                continue
+            quality = ("bazadan xatosi kichik (ichki sinov)" if p["better_baseline"]
+                       else "ustunligi tasdiqlanmagan")
+            # Weak estimates are still shown for research, explicitly not targets.
+            lines.append(f"{h} sessiya: {p['estimate']:+.1f}% tajriba bahosi; "
+                         f"analoglar {p['low']:+.1f}..{p['high']:+.1f}%; "
+                         f"OOS n={p['eval_n']}, MAE {_fmt(p['mae'],1,'%')} "
+                         f"(baza {_fmt(p['baseline_mae'],1,'%')}); {quality}")
+        lines.append("Model faqat narx tarixiga asoslangan; analog diapazon kafolatli interval emas. Savdo uchun tasdiqlanmagan.")
     return "\n".join(lines)
 
 
@@ -196,7 +213,7 @@ def build_research_messages(ranked, histories, headlines, halal_checks):
     for c in ranked:
         ticker = str(c.ticker)
         block = f"<b>{_escape_short(ticker, 10)}</b>\n" + research_detail(
-            c, histories.get(ticker), headlines.get(ticker, ()), halal_checks.get(ticker))
+            c, histories.get(ticker), headlines.get(ticker, ()), halal_checks.get(ticker), histories.get('SPY'))
         if len(current)+len(block)+2 > _MAX_MESSAGE:
             messages.append(current)
             current = title + "\n\n" + block
