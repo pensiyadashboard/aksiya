@@ -22,3 +22,12 @@ def test_missing_exit_is_not_free_profit():
 def test_portfolio_math_and_leaders():
     assert summary([.1,-.1])==pytest.approx((-.01,-.1,.5))
     assert leaders(np.arange(8),np.arange(8)).tolist()==[7,6,5,4,3]
+
+
+def test_cash_when_models_disagree_or_market_weak():
+    from model_lab import selective
+    ids=np.array([2,4,6,8])
+    pred=[np.array([.02,-.01,.03,.02]),np.array([.01,.02,-.01,.04])]
+    trend=np.array([.2,.2,.2,-.1])
+    assert selective(ids,pred,trend,True).tolist()==[2]
+    assert not selective(ids,pred,trend,False).size
