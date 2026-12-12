@@ -30,7 +30,8 @@ import horizon_study as hs
 H = 15
 TOP = 5
 COST = hs.COST
-METHODS = ["texnik", "momentum", "mom6_1", "qaytish", "tasodifiy"]
+METHODS = ["mom6_1", "pead", "momentum", "texnik", "qaytish", "tasodifiy"]
+PRIMARY = "mom6_1"  # asosiy tizim: retro natijada PIT'da ortiqcha daromadi musbat (+0.6%, t 1.0, ahamiyatsiz) yagona usul; qolganlari kuzatuv
 STOP_ATR, TARGET_ATR = 2.0, 4.0
 JOURNAL_PATH = os.getenv("FORECAST_JOURNAL_PATH", "forecast_state/journal.enc")
 
@@ -52,6 +53,7 @@ def method_scores(p: "hs.Panel", pm: Dict[str, pd.DataFrame]) -> Dict[str, pd.Se
     }
     import retro_h15
     out["mom6_1"] = retro_h15.cand_scores(p)["mom6_1"].iloc[last]
+    out["pead"] = retro_h15.pead_proxy(p, 0.04).iloc[last]
     out["tasodifiy"] = p.eligible.iloc[last].astype(float).where(p.eligible.iloc[last])
     return {k: v.dropna() for k, v in out.items()}
 
@@ -208,10 +210,11 @@ def render(journal: Dict, new: List[Dict], asof: str) -> List[str]:
     head = (f"🧪 <b>10–15 kunlik prognoz jurnali</b> — {asof}\n"
             "PAPER, savdo tavsiyasi emas. Usullar sinov uchun: har biri 15 sessiyadan keyin SPY bilan o'lchanadi.\n")
     msgs = [head]
-    for f in new:
+    for f in sorted(new, key=lambda x: x["method"] != PRIMARY):
         if f["method"] == "tasodifiy":
             continue
-        lines = [f"\n<b>{f['method'].upper()}</b> (TOP {TOP}, nomzodlar: {f['pool_n']})"]
+        tag = " ⭐ ASOSIY TIZIM" if f["method"] == PRIMARY else " (kuzatuv, sinov)"
+        lines = [f"\n<b>{f['method'].upper()}</b>{tag} (TOP {TOP}, nomzodlar: {f['pool_n']})"]
         for it in f["picks"]:
             lv = "" if it["stop"] is None else f" | stop {it['stop']:.2f} / maqsad {it['target']:.2f}"
             a = it.get("tahlil") or {}
