@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 import scanner
+import sec_facts
 import us_equities
 import tg_send
 from analysis_v5 import halal_status
@@ -96,6 +97,36 @@ def select(mask, p, r):
     return sorted(pool, key=lambda i: (p[i], r[i]), reverse=True)[:K]
 
 
+def near_reports(day, calendar, names):
+    """Secondary risk check only. Absence from the calendar never clears a ticker."""
+    import requests
+    import time
+    from datetime import timedelta
+    result = {}
+    checked = 0
+    for days in range(scanner.EARNINGS_WINDOW_DAYS+1):
+        d = day+timedelta(days=days)
+        if not calendar.is_session(str(d)):
+            continue
+        try:
+            response = requests.get("https://api.nasdaq.com/api/calendar/earnings",
+                                    params={"date": str(d)}, timeout=8,
+                                    headers={"User-Agent":"AksiyaRadar/1.0 (+https://github.com/pensiyadashboard/aksiya)"})
+            response.raise_for_status()
+            rows = response.json()["data"]["rows"]
+            if isinstance(rows,list):
+                for row in rows:
+                    symbol = (row.get("symbol") or "").replace(".","-")
+                    if symbol in names:
+                        result.setdefault(symbol,days)
+                checked += 1
+            time.sleep(.5)
+        except Exception as exc:
+            print("Nasdaq calendar unavailable", type(exc).__name__)
+            break
+    return result, checked
+
+
 def assess_entry(ticker, df, market, fund, h, day):
     if scanner.SCORING_MODE != "v5" or any(
             t not in market or len(market[t]) < 260 or market[t].index[-1] != day
@@ -118,6 +149,10 @@ def assess_entry(ticker, df, market, fund, h, day):
         return dict(result, reject="Salbiy yangilik belgisi")
     if fund.earnings_risk_15d:
         return dict(result, reject="Kompaniya hisoboti yaqin")
+    if not fund.data_ok or row.coverage < 75:
+        return dict(result, wait=f"Moliyaviy ma’lumot {row.coverage:.0f}% (kamida 75% kerak)")
+    if fund.days_to_earnings is None:
+        return dict(result, wait="Keyingi hisobot sanasi noma’lum")
     if row.signal != "KUCHLI KIRISH":
         return dict(result, wait=row.decision_reason or "V5 tasdiqlamadi")
     if row.news_status != "ok" or not fund.data_ok or fund.days_to_earnings is None:
@@ -272,18 +307,31 @@ def run():
         "Kamida 20 faol davr, o‘rtacha sof natija musbat va tanlamadan yuqori. Har muddatda 3 tagacha nom.",
         *summary, "\nNarx sakrashi yangilik tasdig‘i emas. Hisobot sanasi, yangiliklar va halollikni tekshiring.",
         "Sinov: 2 yil, xarajat 0.20%, joriy listing tarkibi."])
-    context = []
+    near, checked = near_reports(now.date(), cal, finalists)
+    context = [f"Nasdaq • hisobot taqvimi tekshirilgan sessiyalar: {checked}"]
     funds = {}
     market = {t: data[t].loc[:dates[-1]] for t in ("SPY", "QQQ") if t in data}
     for ticker in sorted(finalists):
         try:
             fund = scanner.fetch_fundamental(ticker)
+            _, before = scanner.fundamental_v5(fund)
+            source = "Yahoo"
+            if before < 75:
+                try:
+                    source = sec_facts.supplement(fund, ticker, float(c[ticker].iloc[-1]), dates[-1].date())
+                except Exception as exc:
+                    source = "SEC olinmadi ("+type(exc).__name__+")"
+                    print(ticker, source, str(exc)[:90])
+            if ticker in near:
+                fund.earnings_risk_15d = True
+                fund.days_to_earnings = min(near[ticker], fund.days_to_earnings if fund.days_to_earnings is not None else 999)
+                source += " · Nasdaq sanasi taxminiy"
             funds[ticker] = fund
             score, cover = scanner.fundamental_v5(fund)
             _, note, status = scanner.news_context(ticker)
             earnings = fund.days_to_earnings
             label = f"{score:.0f}/100 (qamrov {cover:.0f}%)" if cover > 0 else "ma’lumot olinmadi"
-            context.append(f"{ticker} • fundamental {label} • hisobotgacha {str(earnings)+' kun' if earnings is not None else 'noma’lum'} • {note if status != 'error' else 'yangilik noma’lum'}")
+            context.append(f"{ticker} • {source} • {before}% → fundamental {label} • hisobotgacha {str(earnings)+' kun' if earnings is not None else 'noma’lum'} • {note if status != 'error' else 'yangilik noma’lum'}")
         except Exception as exc:
             context.append(f"{ticker} • qo‘shimcha tekshiruv bajarilmadi ({type(exc).__name__})")
     checks_v5 = ["", "V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi"]
