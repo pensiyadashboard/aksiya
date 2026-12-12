@@ -3,12 +3,12 @@
 Natijadan oldin savdo sanasini tekshiring. Bu avtomatik buyurtma emas.
 
 ~~~
-AQSh • 2026-12-11 • 912/917 • SPY 20 kun -6.8%
+AQSh • 2026-12-11 • 913/917 • SPY 20 kun -6.8%
 Kuzatuv • V5 savdo signali emas. Yangiliklar, hisobot sanasi va halollik tekshirilsin.
 Har qatorda yopilish narxi va modelning taxminiy sof natijasi.
 Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.
 
-3 kun • 84 davr • TOP 5 yutuq 53% • o‘rtacha +0.76% • bozor tanlamasi -0.05%
+3 kun • 84 davr • TOP 5 yutuq 53% • o‘rtacha +0.77% • bozor tanlamasi -0.05%
 Eng yomon TOP 5 davri -14.55%
 BHF  $26.83  +0.92%  KUTISH
 RH  $64.46  +0.92%  KUTISH
@@ -16,24 +16,24 @@ DELL  $300.80  +0.91%  KUTISH
 CIEN  $243.01  +0.88%  KUTISH
 DDOG  $165.35  +0.87%  KUTISH
 
-5 kun • 50 davr • TOP 5 yutuq 48% • o‘rtacha +0.62% • bozor tanlamasi +0.00%
+5 kun • 50 davr • TOP 5 yutuq 48% • o‘rtacha +0.71% • bozor tanlamasi +0.00%
 Eng yomon TOP 5 davri -15.00%
 RH  $64.46  +1.47%  KUTISH
 BHF  $26.83  +1.47%  KUTISH
 WHR  $20.80  +1.40%  KUTISH
 NOW  $75.55  +1.34%  KUTISH
-DDOG  $165.35  +1.39%  KUTISH
+DDOG  $165.35  +1.40%  KUTISH
 
-10 kun • 25 davr • TOP 5 yutuq 46% • o‘rtacha +0.67% • bozor tanlamasi +0.12%
+10 kun • 25 davr • TOP 5 yutuq 46% • o‘rtacha +0.72% • bozor tanlamasi +0.12%
 Eng yomon TOP 5 davri -14.61%
-CIEN  $243.01  +1.17%  KUTISH
-DELL  $300.80  +1.13%  KUTISH
+CIEN  $243.01  +1.18%  KUTISH
+DELL  $300.80  +1.14%  KUTISH
 RH  $64.46  +1.13%  KUTISH
 BHF  $26.83  +1.13%  KUTISH
 DDOG  $165.35  +1.14%  KUTISH
 
-15 kun • 16 davr • TOP 5 yutuq 54% • o‘rtacha +2.15% • bozor tanlamasi +0.60%
-Eng yomon TOP 5 davri -13.28%
+15 kun • 16 davr • TOP 5 yutuq 54% • o‘rtacha +2.04% • bozor tanlamasi +0.60%
+Eng yomon TOP 5 davri -15.43%
 DDOG  $165.35  +2.85%  KUTISH
 DELL  $300.80  +2.85%  KUTISH
 CIEN  $243.01  +2.78%  KUTISH
@@ -165,4 +165,4 @@ Modelga ijobiy ta’sir: 2 kunlik harakat, nisbiy hajm
 5 kunlik minimum $123.24 ostida yopilsa, qayta baholash kerak.
 ~~~
 
-[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48931927497)
+[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48944403884)
