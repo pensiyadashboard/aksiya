@@ -9,6 +9,7 @@ import pandas as pd
 
 import scanner
 import sec_facts
+import statements
 import us_equities
 import tg_send
 from analysis_v5 import halal_status
@@ -322,6 +323,13 @@ def run():
                 except Exception as exc:
                     source = "SEC olinmadi ("+type(exc).__name__+")"
                     print(ticker, source, str(exc)[:90])
+            if scanner.fundamental_v5(fund)[1] < 75 or fund.days_to_earnings is None:
+                try:
+                    note = statements.fill(fund, ticker, scanner.EARNINGS_WINDOW_DAYS, float(c[ticker].iloc[-1]))
+                    source += " · " + note
+                except Exception as exc:
+                    source += " · choraklar olinmadi"
+                    print("Statement check", ticker, type(exc).__name__)
             if ticker in near:
                 fund.earnings_risk_15d = True
                 fund.days_to_earnings = min(near[ticker], fund.days_to_earnings if fund.days_to_earnings is not None else 999)
@@ -331,7 +339,7 @@ def run():
             _, note, status = scanner.news_context(ticker)
             earnings = fund.days_to_earnings
             label = f"{score:.0f}/100 (qamrov {cover:.0f}%)" if cover > 0 else "ma’lumot olinmadi"
-            context.append(f"{ticker} • {source} • {before}% → fundamental {label} • hisobotgacha {str(earnings)+' kun' if earnings is not None else 'noma’lum'} • {note if status != 'error' else 'yangilik noma’lum'}")
+            context.append(f"{ticker} • {source} • {before}% → fundamental {label} • hisobotgacha (taxmin) {str(earnings)+' kun' if earnings is not None else 'noma’lum'} • {note if status != 'error' else 'yangilik noma’lum'}")
         except Exception as exc:
             context.append(f"{ticker} • qo‘shimcha tekshiruv bajarilmadi ({type(exc).__name__})")
     checks_v5 = ["", "V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi"]
