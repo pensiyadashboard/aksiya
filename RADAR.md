@@ -31,40 +31,40 @@ Narx sakrashi yangilik tasdig‘i emas. Hisobot sanasi, yangiliklar va halollikn
 Sinov: 2 yil, xarajat 0.20%, joriy listing tarkibi.
 
 V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi
-3 kun · PLAB · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; ball yetarli emas · 89 tarixiy savdo, 49% foydali
-3 kun · ASTH · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 105 tarixiy savdo, 39% foydali
-3 kun · CLDX · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 102 tarixiy savdo, 40% foydali
-3 kun · DAN · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 111 tarixiy savdo, 47% foydali
-3 kun · RIVN · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 85 tarixiy savdo, 39% foydali
-3 kun · SNDA · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 112 tarixiy savdo, 38% foydali
-3 kun · KMT · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 88 tarixiy savdo, 47% foydali
-3 kun · CHEF · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 140 tarixiy savdo, 51% foydali
+3 kun · PLAB · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 89 tarixiy savdo, 49% foydali
+3 kun · ASTH · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 105 tarixiy savdo, 39% foydali
+3 kun · CLDX · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 102 tarixiy savdo, 40% foydali
+3 kun · DAN · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 111 tarixiy savdo, 47% foydali
+3 kun · RIVN · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 85 tarixiy savdo, 39% foydali
+3 kun · SNDA · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 112 tarixiy savdo, 38% foydali
+3 kun · KMT · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 88 tarixiy savdo, 47% foydali
+3 kun · CHEF · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 140 tarixiy savdo, 51% foydali
 3 kun · MICC · KUTISH · V5 uchun narx tarixi yetarli emas · 
-3 kun · SLG · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 118 tarixiy savdo, 48% foydali
-5 kun · XENE · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 75 tarixiy savdo, 43% foydali
-5 kun · CIM · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 65 tarixiy savdo, 48% foydali
-5 kun · CORT · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 100 tarixiy savdo, 57% foydali
+3 kun · SLG · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 118 tarixiy savdo, 48% foydali
+5 kun · XENE · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 75 tarixiy savdo, 43% foydali
+5 kun · CIM · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 65 tarixiy savdo, 48% foydali
+5 kun · CORT · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 100 tarixiy savdo, 57% foydali
 5 kun · FRVO · KUTISH · V5 uchun narx tarixi yetarli emas · 
-5 kun · DX · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; ball yetarli emas · 93 tarixiy savdo, 50% foydali
-5 kun · KMT · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 69 tarixiy savdo, 45% foydali
-5 kun · SNDA · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 86 tarixiy savdo, 49% foydali
-5 kun · CHEF · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 106 tarixiy savdo, 47% foydali
-5 kun · SLG · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 87 tarixiy savdo, 48% foydali
-5 kun · AWR · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 70 tarixiy savdo, 36% foydali
-10 kun · PEN · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 61 tarixiy savdo, 39% foydali
-10 kun · BNL · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 60 tarixiy savdo, 38% foydali
-10 kun · AMH · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 49 tarixiy savdo, 33% foydali
-10 kun · VMRK · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 50 tarixiy savdo, 34% foydali
-10 kun · PAY · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 65 tarixiy savdo, 40% foydali
-15 kun · CLDX · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 47 tarixiy savdo, 30% foydali
-15 kun · BKNG · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 65 tarixiy savdo, 32% foydali
-15 kun · FUL · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 42 tarixiy savdo, 19% foydali
-15 kun · MIDD · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 48 tarixiy savdo, 29% foydali
-15 kun · FOXF · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 30 tarixiy savdo, 27% foydali
-15 kun · SIBN · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 51 tarixiy savdo, 37% foydali
-15 kun · DAL · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 66 tarixiy savdo, 38% foydali
-15 kun · LUV · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 52 tarixiy savdo, 31% foydali
-15 kun · FER · KUTISH · fundamental ma’lumot yetarli emas; earnings sanasi noma’lum yoki yaqin; fundamental ball past; ball yetarli emas · 55 tarixiy savdo, 47% foydali
+5 kun · DX · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 93 tarixiy savdo, 50% foydali
+5 kun · KMT · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 69 tarixiy savdo, 45% foydali
+5 kun · SNDA · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 86 tarixiy savdo, 49% foydali
+5 kun · CHEF · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 106 tarixiy savdo, 47% foydali
+5 kun · SLG · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 87 tarixiy savdo, 48% foydali
+5 kun · AWR · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 70 tarixiy savdo, 36% foydali
+10 kun · PEN · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 61 tarixiy savdo, 39% foydali
+10 kun · BNL · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 60 tarixiy savdo, 38% foydali
+10 kun · AMH · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 49 tarixiy savdo, 33% foydali
+10 kun · VMRK · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 50 tarixiy savdo, 34% foydali
+10 kun · PAY · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 65 tarixiy savdo, 40% foydali
+15 kun · CLDX · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 47 tarixiy savdo, 30% foydali
+15 kun · BKNG · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 65 tarixiy savdo, 32% foydali
+15 kun · FUL · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 42 tarixiy savdo, 19% foydali
+15 kun · MIDD · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 48 tarixiy savdo, 29% foydali
+15 kun · FOXF · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 30 tarixiy savdo, 27% foydali
+15 kun · SIBN · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 51 tarixiy savdo, 37% foydali
+15 kun · DAL · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 66 tarixiy savdo, 38% foydali
+15 kun · LUV · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 52 tarixiy savdo, 31% foydali
+15 kun · FER · KUTISH · Moliyaviy ma’lumot 0% (kamida 75% kerak) · 55 tarixiy savdo, 47% foydali
 15 kun · EBAY · KIRMASLIK · Salbiy yangilik belgisi · 66 tarixiy savdo, 39% foydali
 
 QAMROV • birinchi mos sabab
@@ -72,41 +72,42 @@ Yaroqli 2139 | Narx $5 dan past 1614 | Aylanma $10 mln dan past 1418 | Hajm yeta
 Nasdaq Trader • oddiy aksiyalar nomi bo‘yicha saralandi. OTC, ETF va imtiyozli aksiyalar kiritilmagan.
 
 Qo‘shimcha tekshiruv • reytingga kirmaydi
-AMH • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-ASTH • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-AWR • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 4 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-BKNG • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-BNL • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-CHEF • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-CIM • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-CLDX • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-CORT • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-DAL • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-DAN • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-DX • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 6 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-EBAY • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-FER • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-FOXF • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-FRVO • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-FUL • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-KMT • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 3 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-LUV • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-MICC • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 5 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-MIDD • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-PAY • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-PEN • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 4 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-PLAB • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-RIVN • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-SIBN • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-SLG • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-SNDA • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-VMRK • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-XENE • fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+Nasdaq • hisobot taqvimi tekshirilgan sessiyalar: 0
+AMH • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+ASTH • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+AWR • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 4 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+BKNG • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+BNL • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+CHEF • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+CIM • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+CLDX • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+CORT • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+DAL • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+DAN • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+DX • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 6 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+EBAY • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+FER • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+FOXF • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+FRVO • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+FUL • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+KMT • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 3 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+LUV • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+MICC • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 5 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+MIDD • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+PAY • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+PEN • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 4 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+PLAB • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+RIVN • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+SIBN • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+SLG • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+SNDA • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+VMRK • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+XENE • SEC olinmadi (LookupError) • 0% → fundamental ma’lumot olinmadi • hisobotgacha noma’lum • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
 
 3 kun • strategiyalar bo‘yicha tarixiy sinov
 Momentum • 139 davr • sof -0.19% • tanlama -0.09% • foydali 48% • eng yomon -17.79%
   SAFT, HSY, SNDA, ARX, BRVE • kutish
-Yorib chiqish • 73 davr • sof +0.34% • tanlama -0.01% • foydali 46% • eng yomon -10.46%
+Yorib chiqish • 73 davr • sof +0.36% • tanlama -0.01% • foydali 47% • eng yomon -10.46%
   SNDA, KMT, CHEF, MICC, SLG • kuzatuv mezonidan o‘tdi
 Chekinish • 119 davr • sof -0.08% • tanlama -0.13% • foydali 48% • eng yomon -13.40%
   FLR, PAY, GKOS, COAG, CHRW • kutish
@@ -140,7 +141,7 @@ Chekinish • 48 davr • sof +0.06% • tanlama -0.09% • foydali 50% • eng 
   PEN, BNL, AMH, VMRK, PAY • kuzatuv mezonidan o‘tdi
 Burilish • 47 davr • sof -0.08% • tanlama -0.08% • foydali 47% • eng yomon -25.11%
   CLDX, CORT, ASTH, RIVN, FUL • kutish
-Narx sakrashi • 43 davr • sof -0.08% • tanlama -0.58% • foydali 46% • eng yomon -16.29%
+Narx sakrashi • 43 davr • sof -0.04% • tanlama -0.58% • foydali 47% • eng yomon -16.29%
   BKNG, AFRM, EBAY, DAL, META • kutish
 Nisbiy kuch • 50 davr • sof -0.32% • tanlama -0.09% • foydali 50% • eng yomon -14.62%
   CIM, NFLX, XENE, DX, LAD • kutish
@@ -154,7 +155,7 @@ Chekinish • 30 davr • sof +0.25% • tanlama +0.26% • foydali 48% • eng 
   PEN, LNTH, VMRK, UDR, VTR • kutish
 Burilish • 31 davr • sof +0.06% • tanlama -0.06% • foydali 45% • eng yomon -16.07%
   CLDX, FUL, MIDD, FOXF, SIBN • kuzatuv mezonidan o‘tdi
-Narx sakrashi • 30 davr • sof +1.27% • tanlama -0.23% • foydali 55% • eng yomon -11.56%
+Narx sakrashi • 30 davr • sof +1.39% • tanlama -0.23% • foydali 56% • eng yomon -11.56%
   BKNG, DAL, LUV, FER, EBAY • kuzatuv mezonidan o‘tdi
 Nisbiy kuch • 31 davr • sof -0.15% • tanlama -0.06% • foydali 52% • eng yomon -7.41%
   BWIN, PEN, ARX, LAD, DX • kutish
@@ -327,4 +328,4 @@ Modelga ijobiy ta’sir: 20 kunlik tebranish, 2 kunlik harakat
 5 kunlik minimum $8.02 ostida yopilsa, qayta baholash kerak.
 ~~~
 
-[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48955751786)
+[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48959225688)
