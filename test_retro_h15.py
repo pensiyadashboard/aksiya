@@ -40,3 +40,21 @@ def test_regime_beat_random_excludes_cash_periods():
     reg = rh.regime_adjust(base, p)
     inv = reg[~reg["cash"]]
     assert abs(r["beat_random_median"] - (inv["ret"] > inv["rand_med"]).mean() * 100) < 1e-9
+
+
+def test_pead_proxy_event_and_no_lookahead():
+    import numpy as np
+    pm = hs.demo_map(n_days=700, n=10, seed=11)
+    # 500-kunda S00 ga sun'iy hodisa: gap+hajm+daromad
+    df = pm["S00"].copy()
+    d = 500
+    df.iloc[d:, :4] *= 1.0
+    df.iloc[d, df.columns.get_loc("Open")] = df["Close"].iloc[d - 1] * 1.06
+    df.iloc[d, df.columns.get_loc("Close")] = df["Close"].iloc[d - 1] * 1.09
+    df.iloc[d, df.columns.get_loc("High")] = df["Close"].iloc[d] * 1.01
+    df.iloc[d, df.columns.get_loc("Volume")] = 2e7
+    pm["S00"] = df
+    p = hs.Panel(pm)
+    s = rh.pead_proxy(p, 0.04)
+    assert s["S00"].iloc[d] > 0.08
+    assert s["S00"].iloc[d + 12:].isna().all() or s["S00"].iloc[d + 11] != s["S00"].iloc[d + 11]

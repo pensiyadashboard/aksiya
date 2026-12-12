@@ -26,10 +26,31 @@ import horizon_study as hs
 T_MIN = 2.5
 
 
+def pead_proxy(p: "hs.Panel", min_ret: float, window: int = 10, vol_mult: float = 3.0, min_gap: float = 0.03) -> pd.DataFrame:
+    """Hisobotdan keyingi drift (PEAD) NARX-HAJM PROKSISI (haqiqiy earnings sanasi/surprise bepul PIT ma'lumotda yo'q).
+
+    Hodisa kuni k: hajm >= vol_mult * (oldingi 20 kun o'rtacha hajmi), ochilish gapi >= min_gap, kun daromadi >= min_ret.
+    Signal: oxirgi `window` sessiya ichidagi eng so'nggi hodisa bo'lib, hozirgi yopilish hodisa kuni yopilishidan past
+    bo'lmasa (xabar so'nmagan). Ball = hodisadan oldingi yopilishdan beri daromad. Faqat d kunigacha ma'lumot.
+    """
+    C, O, V = p.C, p.O, p.V
+    prev = C.shift(1)
+    ret = C / prev - 1
+    gap = O / prev - 1
+    vr = V / V.rolling(20, min_periods=20).mean().shift(1)
+    ev = (vr >= vol_mult) & (gap >= min_gap) & (ret >= min_ret)
+    ev_close = C.where(ev).ffill(limit=window)
+    base = prev.where(ev).ffill(limit=window)
+    score = (C / base - 1).where(C >= ev_close)
+    return score.where(p.eligible)
+
+
 def cand_scores(p: "hs.Panel") -> dict:
     ok = p.eligible & (p.C > p.sma200)
     ret1d = p.C.pct_change(fill_method=None)
     return {
+        "pead": pead_proxy(p, 0.04),
+        "pead_kuchli": pead_proxy(p, 0.08),
         "mom6_1": (p.C.shift(21) / p.C.shift(147) - 1).where(ok),
         "hi52": (p.C / p.C.rolling(252, min_periods=252).max()).where(ok),
         "lowvol": (-ret1d.rolling(60, min_periods=60).std()).where(ok & (p.C / p.C.shift(126) - 1 > 0)),

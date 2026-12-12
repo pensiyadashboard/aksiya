@@ -4,7 +4,7 @@ name: Metodologik tekshiruv - chiqish look-ahead va boshlang'ich kun (Telegram's
 on:
   workflow_dispatch:
   push:
-    branches: [claude/research-first-iteration-sq7z8a]
+    branches: [claude/research-first-iteration-sq7z8a, feat/forecast-journal]
     paths: ['research/BIAS_RUN']
 
 permissions:
