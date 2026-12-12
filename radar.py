@@ -132,6 +132,7 @@ def run():
     floor = panel("Low").tail(5).min()
     lines.append("Har qatorda yopilish narxi va modelning taxminiy sof natijasi.")
     lines.append("Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.")
+    brief = {}
     finalists = set()
     end = len(c)-1
     masks = {k: a.to_numpy() for k,a in setups(c,o,v,spy).items()}
@@ -182,8 +183,10 @@ def run():
         summary.append(f"\n{h} kun • {len(eligible)} ta baholandi • {len(qualified)} ta kuzatuvda")
         if not qualified:
             summary.append("KUTISH")
+        brief[h] = []
         for i in sorted(qualified, key=lambda i: (p[i], r[i]), reverse=True)[:3]:
             finalists.add(c.columns[i])
+            brief[h].append(c.columns[i])
             summary.append(f"{c.columns[i]}  ${c.iloc[-1,i]:.2f}  "+", ".join(qualified[i]))
         win, avg, base = np.mean(past, axis=0)
         _, _, contributions = estimate(x, y, end, h, explain=True)
@@ -230,7 +233,8 @@ def run():
                        "\nQo‘shimcha tekshiruv • reytingga kirmaydi", *context, *extra, "\nHar strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.",
                        "\nAVVALGI MODEL • alohida taqqoslash", *lines])
     with open("telegram.txt", "w") as f:
-        f.write(report + "\nSabablar: https://github.com/pensiyadashboard/aksiya/blob/radar-latest/RADAR.md")
+        import json
+        json.dump({"date": dates[-1].strftime("%d.%m.%Y"), "picks": brief}, f)
     report += "\n"+full+"\n\nNIMA UCHUN TANLANDI?\n" + "\n".join(details)
     print(report)
     with open("radar.txt", "w") as f:
@@ -240,17 +244,40 @@ def run():
             f.write("~~~\n"+report+"\n~~~\n")
 
 
+def digest(date, picks):
+    from html import escape
+    lines = [f"🇺🇸 <b>AQSH AKSIYALARI</b>  ·  {escape(date)}", "",
+             "<b>Kuzatuv ro‘yxati</b>"]
+    unknown = False
+    for h in HORIZONS:
+        names = []
+        for symbol in picks.get(str(h), []):
+            status = halal_status(symbol)
+            if status == "Mos emas":
+                continue
+            unknown |= status != "Tasdiqlangan"
+            names.append(escape(symbol) + (" ✓" if status == "Tasdiqlangan" else ""))
+        lines.append(f"<b>{h} kun</b>   " + ("  ·  ".join(names) or "Nomzod yo‘q"))
+    lines.extend(["", "Xarid signali berilmagan." if not any(picks.values()) else "Bu ro‘yxat xarid signali emas."])
+    if unknown:
+        lines.append("<i>✓ belgisisiz aksiyalarda halollik tasdiqlanmagan.</i>")
+    return "\n".join(lines)
+
+
 def notify():
-    import re
+    import json
     with open("telegram.txt") as f:
-        msg = f.read()
-    msg = re.sub(r"^([A-Z.-]+)  \$", lambda m: m[1]+" ("+halal_status(m[1])+") $", msg, flags=re.M)
+        raw = f.read()
+    if raw.lstrip().startswith("{"):
+        msg = digest(**json.loads(raw))
+    else:
+        msg = "📊 <b>AQSh aksiyalari</b>\nHisobotni quyidagi tugma orqali oching."
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chats = scanner.resolve_target_chat_ids()
     if not token or not chats:
         raise ValueError("Telegram sozlanmagan")
     deliveries = [tg_send.send_message(token, chat, msg, reply_markup={"inline_keyboard": [[{
-        "text": "📊 To‘liq tahlil", "url": "https://github.com/pensiyadashboard/aksiya/blob/radar-latest/RADAR.md"}]]}) for chat in chats]
+        "text": "📊 To‘liq tahlil", "url": "https://github.com/pensiyadashboard/aksiya/blob/radar-latest/RADAR.md"}]]}) for chat in dict.fromkeys(chats)]
     if not all(d.ok and d.sent for d in deliveries):
         raise RuntimeError("Telegram yetkazilmadi")
 
