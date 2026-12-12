@@ -3,7 +3,7 @@
 Natijadan oldin savdo sanasini tekshiring. Bu avtomatik buyurtma emas.
 
 ~~~
-AQSh • 2026-12-11 • 5355/5360 • SPY 20 kun -6.8%
+AQSh • 2026-12-11 • 5356/5360 • SPY 20 kun -6.8%
 STRATEGIYALAR • KUZATUV • xarid signali emas
 Kamida 20 faol davr, o‘rtacha sof natija musbat va tanlamadan yuqori. Har muddatda 3 tagacha nom.
 
@@ -31,7 +31,7 @@ Narx sakrashi yangilik tasdig‘i emas. Hisobot sanasi, yangiliklar va halollikn
 Sinov: 2 yil, xarajat 0.20%, joriy listing tarkibi.
 
 QAMROV • birinchi mos sabab
-Yaroqli 2139 | Narx $5 dan past 1614 | Aylanma $10 mln dan past 1417 | Hajm yetarli emas 113 | 61 sessiya tarixi to‘liq emas 72 | Oxirgi narx yo‘q 5
+Yaroqli 2139 | Narx $5 dan past 1617 | Aylanma $10 mln dan past 1417 | Hajm yetarli emas 113 | 61 sessiya tarixi to‘liq emas 70 | Oxirgi narx yo‘q 4
 Nasdaq Trader • oddiy aksiyalar nomi bo‘yicha saralandi. OTC, ETF va imtiyozli aksiyalar kiritilmagan.
 
 Qo‘shimcha tekshiruv • reytingga kirmaydi
@@ -52,13 +52,13 @@ Momentum • 139 davr • sof -0.19% • tanlama -0.09% • foydali 48% • eng 
   SAFT, HSY, SNDA, ARX, BRVE • kutish
 Yorib chiqish • 73 davr • sof +0.36% • tanlama -0.01% • foydali 47% • eng yomon -10.46%
   SNDA, KMT, CHEF, MICC, SLG • kuzatuv mezonidan o‘tdi
-Chekinish • 119 davr • sof -0.08% • tanlama -0.13% • foydali 48% • eng yomon -13.40%
+Chekinish • 119 davr • sof -0.07% • tanlama -0.13% • foydali 48% • eng yomon -13.40%
   FLR, PAY, GKOS, COAG, CHRW • kutish
-Burilish • 119 davr • sof +0.16% • tanlama -0.25% • foydali 50% • eng yomon -20.82%
+Burilish • 119 davr • sof +0.15% • tanlama -0.25% • foydali 50% • eng yomon -20.82%
   PLAB, ASTH, CLDX, DAN, RIVN • kuzatuv mezonidan o‘tdi
-Narx sakrashi • 75 davr • sof -0.18% • tanlama -0.01% • foydali 43% • eng yomon -23.19%
+Narx sakrashi • 75 davr • sof -0.17% • tanlama -0.01% • foydali 43% • eng yomon -23.19%
   EBAY, XMTR, LUV, BKNG, AFRM • kutish
-Nisbiy kuch • 133 davr • sof -0.29% • tanlama -0.18% • foydali 48% • eng yomon -34.47%
+Nisbiy kuch • 133 davr • sof -0.22% • tanlama -0.18% • foydali 48% • eng yomon -34.47%
   GH, TXG, FFIV, TYRA, NTCT • kutish
 
 5 kun • strategiyalar bo‘yicha tarixiy sinov
@@ -76,15 +76,15 @@ Nisbiy kuch • 91 davr • sof +0.53% • tanlama -0.12% • foydali 51% • en
   XENE, CIM, CORT, FRVO, DX • kuzatuv mezonidan o‘tdi
 
 10 kun • strategiyalar bo‘yicha tarixiy sinov
-Momentum • 49 davr • sof -0.68% • tanlama -0.23% • foydali 46% • eng yomon -10.29%
+Momentum • 49 davr • sof -0.69% • tanlama -0.23% • foydali 45% • eng yomon -10.29%
   SAFT, ARX, AWR, PMT, BYD • kutish
 Yorib chiqish • 48 davr • sof -0.28% • tanlama -0.23% • foydali 46% • eng yomon -9.46%
   AWR, KMT, MICC, SLG, SNDA • kutish
-Chekinish • 48 davr • sof +0.06% • tanlama -0.09% • foydali 50% • eng yomon -7.48%
+Chekinish • 48 davr • sof +0.08% • tanlama -0.09% • foydali 50% • eng yomon -7.48%
   PEN, BNL, AMH, VMRK, PAY • kuzatuv mezonidan o‘tdi
 Burilish • 47 davr • sof -0.08% • tanlama -0.08% • foydali 47% • eng yomon -25.11%
   CLDX, CORT, ASTH, RIVN, FUL • kutish
-Narx sakrashi • 43 davr • sof -0.04% • tanlama -0.58% • foydali 47% • eng yomon -16.29%
+Narx sakrashi • 43 davr • sof -0.13% • tanlama -0.58% • foydali 46% • eng yomon -16.29%
   BKNG, AFRM, EBAY, DAL, META • kutish
 Nisbiy kuch • 50 davr • sof -0.32% • tanlama -0.09% • foydali 50% • eng yomon -14.62%
   CIM, NFLX, XENE, DX, LAD • kutish
@@ -98,7 +98,7 @@ Chekinish • 30 davr • sof +0.25% • tanlama +0.26% • foydali 48% • eng 
   PEN, LNTH, VMRK, UDR, VTR • kutish
 Burilish • 31 davr • sof +0.06% • tanlama -0.06% • foydali 45% • eng yomon -16.07%
   CLDX, FUL, MIDD, FOXF, SIBN • kuzatuv mezonidan o‘tdi
-Narx sakrashi • 30 davr • sof +1.39% • tanlama -0.23% • foydali 56% • eng yomon -11.56%
+Narx sakrashi • 30 davr • sof +1.27% • tanlama -0.23% • foydali 55% • eng yomon -11.56%
   BKNG, DAL, LUV, FER, EBAY • kuzatuv mezonidan o‘tdi
 Nisbiy kuch • 31 davr • sof -0.15% • tanlama -0.06% • foydali 52% • eng yomon -7.41%
   BWIN, PEN, ARX, LAD, DX • kutish
@@ -106,7 +106,7 @@ Nisbiy kuch • 31 davr • sof -0.15% • tanlama -0.06% • foydali 52% • en
 Har strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.
 
 AVVALGI MODEL • alohida taqqoslash
-AQSh • 2026-12-11 • 5355/5360 • SPY 20 kun -6.8%
+AQSh • 2026-12-11 • 5356/5360 • SPY 20 kun -6.8%
 Kuzatuv • V5 savdo signali emas. Yangiliklar, hisobot sanasi va halollik tekshirilsin.
 Har qatorda yopilish narxi va modelning taxminiy sof natijasi.
 Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.
@@ -138,7 +138,7 @@ UMH  $14.36  +0.57%  KUTISH
 XENE  $41.32  +0.56%  KUTISH
 DX  $10.08  +0.55%  KUTISH
 
-15 kun • 33 davr • TOP 5 yutuq 54% • o‘rtacha +0.66% • bozor tanlamasi +0.55%
+15 kun • 33 davr • TOP 5 yutuq 54% • o‘rtacha +0.65% • bozor tanlamasi +0.55%
 Eng yomon TOP 5 davri -7.98%
 BWIN  $32.23  +1.68%  KUZATISH
 SAFT  $103.93  +1.67%  KUZATISH
@@ -271,4 +271,4 @@ Modelga ijobiy ta’sir: 20 kunlik tebranish, 2 kunlik harakat
 5 kunlik minimum $8.02 ostida yopilsa, qayta baholash kerak.
 ~~~
 
-[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48951473400)
+[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/48952185159)
