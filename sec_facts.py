@@ -115,6 +115,19 @@ def metrics(facts, asof, price):
     eps = series("EarningsPerShareDiluted","USD/shares").get(annual(end))
     if eps and price>0:
         x.update(trailingEps=eps,trailingPE=price/eps)
+    if "trailingPE" not in x:
+        common_profit = total(series("NetIncomeLossAvailableToCommonStockholdersBasic"))
+        shares = series("CommonStockSharesOutstanding","shares").get((None,end))
+        if shares and shares > 0 and common_profit and price > 0:
+            x["trailingPE"] = price*shares/common_profit
+    debt = series("DebtAndFinanceLeaseObligations DebtCurrentAndNoncurrent").get((None,end))
+    if debt is None:
+        current = series("DebtCurrent").get((None,end))
+        noncurrent = series("LongTermDebtNoncurrent").get((None,end))
+        if current is not None and noncurrent is not None:
+            debt = current+noncurrent
+    if debt is not None and debt>=0 and equity[None,end]>0:
+        x["debtToEquity"] = 100*debt/equity[None,end]
     return x, end
 
 
@@ -132,6 +145,8 @@ def supplement(fund, ticker, price, asof):
             old[key] = value
     fund.extra = old
     fund.data_ok = fund.data_ok or bool(x)
+    if fund.debt_to_equity is None and old.get("debtToEquity") is not None:
+        fund.debt_to_equity = old["debtToEquity"]/100
     if fund.pe_ratio is None:
         fund.pe_ratio = old.get("trailingPE")
     if fund.roe_pct is None and old.get("returnOnEquity") is not None:
