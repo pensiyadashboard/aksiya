@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 import scanner
+import horizon_rules as hr
 import sec_facts
 import statements
 import us_equities
@@ -218,24 +219,46 @@ def run():
     end = len(c)-1
     masks = {k: a.to_numpy() for k,a in setups(c,o,v,spy).items()}
     audit, summary, extra = [], [], []
+    paired = []
+    comparison = ["", "MUDDAT SINOVI • avvalgi → yangi",
+                  "V5 dan oldingi birinchi nomzod. Ikkala usul uchun bir xil sanalar, keyingi ochilishdan muddat oxirigacha, xarajat 0.20%.",
+                  "Faqat o‘sha kuni mavjud narx va hajm. Joriy birja ro‘yxati ishlatilgan. Fundamental filtrlar va stoplar bu sinovga kirmaydi."]
     for h in HORIZONS:
         history = {k: [] for k in masks}
         x = features(c, v, spy, h)
         y = outcome(c, o, h).to_numpy()
         past = []
-        for t in range(end-(504//h)*h, end+1, h):
+        span = 504//h
+        warm = {k: [] for k in masks}
+        pairs = []
+        for t in range(end-2*span*h, end+1, h):
             p, r = estimate(x, y, t, h)
             eligible = np.flatnonzero(np.isfinite(p))
             benchmark = np.nan_to_num(y[t, eligible], nan=-1.).mean() if t < end else None
             choices = {}
+            pool = {}
+            first = end-span*h
             for key, mask in masks.items():
                 picks = select(mask[t], p, r)
                 if t == end:
                     choices[key] = picks
                 elif picks:
+                    if t>=first and hr.valid([row for when,row in warm[key] if t-span*h<=when<t]):
+                        for i in picks:
+                            pool.setdefault(i, None)
                     net = np.nan_to_num(y[t, picks], nan=-1.)
+                    warm[key].append((t,(net.mean(),benchmark,(net>0).mean())))
+                    if t < first:
+                        continue
                     history[key].append((net.mean(), benchmark, (net > 0).mean()))
                     audit.append([dates[t], h, key, ",".join(c.columns[picks]), *history[key][-1]])
+            if t < first:
+                continue
+            if pool and t < end:
+                a, b = [hr.rank(pool,p,r,x[t],h,trial)[0] for trial in (False,True)]
+                values = np.nan_to_num(y[t,[a,b]],nan=-1.)
+                pairs.append(values)
+                paired.append([dates[t],h,c.columns[a],c.columns[b],*values])
             ids = sorted(eligible, key=lambda i: (p[i], r[i]), reverse=True)[:K]
             if len(ids) < K:
                 raise ValueError("Yetarli nomzod yo‘q")
@@ -245,6 +268,8 @@ def run():
                 base = benchmark
                 past.append([np.mean(vals > 0), vals.mean(), base])
                 checks.append([h, dates[t], *past[-1], ",".join(c.columns[ids])])
+        use_trial, verdict_text = hr.compare(pairs)
+        comparison.append(f"{h} kun • {hr.RULES[h]} • {verdict_text}")
         qualified = {}
         extra.append(f"\n{h} kun • strategiyalar bo‘yicha tarixiy sinov")
         for key, picks in choices.items():
@@ -265,7 +290,7 @@ def run():
         if not qualified:
             summary.append("KUTISH")
         brief[h] = []
-        for pos, i in enumerate(sorted(qualified, key=lambda i: (p[i], r[i]), reverse=True)):
+        for pos, i in enumerate(hr.rank(qualified,p,r,x[end],h,use_trial)):
             finalists.add(c.columns[i])
             symbol = c.columns[i]
             close = c.iloc[-1,i]
@@ -305,6 +330,7 @@ def run():
     lines.append("\nKeyingi ochilish → muddat oxiridagi yopilish. Xarajat 0.20%. Hozirgi listing tarkibi, taxminan 2 yil sinov. Tanlovda omon qolgan kompaniyalar ta’siri bor.")
     pd.DataFrame(rows, columns=["days","ticker","close","estimate","net"]).to_csv("radar.csv", index=False)
     pd.DataFrame(checks, columns=["days","date","win","net","baseline","tickers"]).to_csv("radar-check.csv", index=False)
+    pd.DataFrame(paired, columns=["date","days","old","new","old_net","new_net"]).to_csv("radar-paired.csv", index=False)
     pd.DataFrame(audit, columns=["date","days","strategy","tickers","net","baseline","win"]).to_csv("radar-strategy.csv", index=False)
     report = "\n".join([title, "STRATEGIYALAR • KUZATUV • xarid signali emas",
         "Kamida 20 faol davr, o‘rtacha sof natija musbat va tanlamadan yuqori. Har muddatda 3 tagacha nom.",
@@ -356,7 +382,7 @@ def run():
             why = item.get("reject") or item.get("wait") or item.get("plan")
             state = "KIRMASLIK" if item.get("reject") else ("KUTISH" if item.get("wait") else "V5 sharti o‘tdi")
             checks_v5.append(f"{h} kun · {ticker} · {state} · {why} · {item.get('stats', '')}")
-    report += "\n" + "\n".join(checks_v5)
+    report += "\n" + "\n".join(comparison + checks_v5)
     full = "\n".join(["\nQAMROV • birinchi mos sabab", coverage,
                        "Nasdaq Trader • oddiy aksiyalar nomi bo‘yicha saralandi. OTC, ETF va imtiyozli aksiyalar kiritilmagan.",
                        "\nV5 tekshiruvi • tushum turi va P/E hisoblash usuli ko‘rsatilgan", *context, *extra, "\nHar strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.",
