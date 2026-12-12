@@ -1,0 +1,38 @@
+name: Financial data check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/financial-check.yml, statements.py]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: |
+          python - <<'PY'
+          import yfinance as yf, requests, sec_facts, os
+          for s in ('PLAB','BKNG'):
+              t=yf.Ticker(s)
+              for attr in ('quarterly_income_stmt','quarterly_cashflow','quarterly_balance_sheet','earnings_dates'):
+                  try:
+                      tab=getattr(t,attr)
+                      print(s,attr,tab.shape,list(tab.columns[:5]))
+                  except Exception as e:
+                      print(s,attr,type(e).__name__)
+          if os.path.exists("statements.py"):
+              import statements, scanner
+              for s in ("PLAB","BKNG"):
+                  f=scanner.FundamentalMetrics()
+                  print(s,statements.fill(f,s,scanner.EARNINGS_WINDOW_DAYS),scanner.fundamental_v5(f))
+          PY
