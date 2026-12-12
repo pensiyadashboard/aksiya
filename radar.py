@@ -221,7 +221,8 @@ def run():
             score, cover = scanner.fundamental_v5(fund)
             _, note, status = scanner.news_context(ticker)
             earnings = fund.days_to_earnings
-            context.append(f"{ticker} • fundamental {score:.0f}/100 (qamrov {cover:.0f}%) • hisobotgacha {str(earnings)+' kun' if earnings is not None else 'noma’lum'} • {note if status != 'error' else 'yangilik noma’lum'}")
+            label = f"{score:.0f}/100 (qamrov {cover:.0f}%)" if cover > 0 else "ma’lumot olinmadi"
+            context.append(f"{ticker} • fundamental {label} • hisobotgacha {str(earnings)+' kun' if earnings is not None else 'noma’lum'} • {note if status != 'error' else 'yangilik noma’lum'}")
         except Exception as exc:
             context.append(f"{ticker} • qo‘shimcha tekshiruv bajarilmadi ({type(exc).__name__})")
     full = "\n".join(["\nQAMROV • birinchi mos sabab", coverage,
