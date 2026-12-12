@@ -107,29 +107,86 @@ def scores_mid(p: Panel, pm: Dict[str, pd.DataFrame]) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- sinov
-def run_horizon(p: Panel, sc: pd.DataFrame, h: int, members: Optional[pd.DataFrame], rng) -> pd.DataFrame:
+EXIT_POLICIES = ("last_close", "worst", "legacy")
+
+
+def exit_prices(p: Panel, e: int, x: int, tickers, policy: str = "last_close") -> Tuple[pd.Series, pd.Series]:
+    """Chiqish narxi KELAJAKNI BILMASDAN tanlangan aksiyalar uchun.
+
+    Qaror kuni d da aksiya x = d+h kuni savdoda bo'lishi-bo'lmasligi noma'lum. Shuning uchun tanlov chiqish narxiga
+    bog'liq bo'lmasligi kerak. x kuni yopilish yo'q bo'lsa (savdo to'xtagan, qo'shib olingan, delist):
+      last_close : e..x oralig'idagi oxirgi mavjud yopilish (pozitsiya o'sha narxda yopilgan deb olinadi);
+      worst      : chiqish narxi 0, ya'ni -100% (eng yomon chegaraviy baho, sezgirlik sinovi uchun).
+    Qaytaradi: (chiqish narxlari, chiqish narxi x kuni bo'lmaganlar belgisi).
+    """
+    cx = p.C.iloc[x].reindex(tickers)
+    missing = ~(cx > 0)
+    if missing.any():
+        if policy == "worst":
+            cx = cx.where(~missing, 0.0)
+        else:
+            win = p.C.iloc[e:x + 1].reindex(columns=tickers)
+            last = win.where(win > 0).ffill().iloc[-1]
+            cx = cx.where(~missing, last)
+    return cx, missing
+
+
+ENTRY_POLICIES = ("cash", "skip")
+
+
+def run_horizon(p: Panel, sc: pd.DataFrame, h: int, members: Optional[pd.DataFrame], rng,
+                exit_policy: str = "last_close", phase: int = 0, entry_policy: str = "cash") -> pd.DataFrame:
+    """TOP 5 ni har h sessiyada tanlaydi.
+
+    exit_policy="legacy" — 2026-12-11 dagi eski xatti-harakat: nomzodlar d+h kuni yopilish narxi BORLAR bilan
+    cheklanardi. Bu kelajakka qarash (look-ahead): d kuni aksiya h kundan keyin savdoda bo'lishi noma'lum.
+    Faqat eski natijalarni qayta hosil qilish va taqqoslash uchun qoldirildi (kirish ham "skip" kabi).
+    entry_policy — d+1 kuni ochilish narxi yo'q (savdo to'xtagan) aksiya bilan nima qilinadi:
+      cash : TOP 5 faqat d kunidagi ball bilan tanlanadi; ochilmagan aksiyaning ulushi naqd (0%) qoladi.
+             Tasodifiy taqqoslash ham xuddi shu qoida bilan (ochilmagan = 0%). Bu qaror vaqtidagi haqiqiy holat.
+      skip : ochilmaganlar ballga qarashdan OLDIN chiqariladi, ya'ni o'rniga 6-, 7-o'rin kiradi. d+1 ochilishi
+             d kuni noma'lum, shuning uchun bu ham kichik kelajakka qarash; faqat taqqoslash uchun.
+    phase — birinchi qaror kuni WARMUP+phase (natijaning boshlang'ich kunga sezgirligini tekshirish uchun).
+    """
+    if exit_policy not in EXIT_POLICIES:
+        raise ValueError(exit_policy)
+    if entry_policy not in ENTRY_POLICIES:
+        raise ValueError(entry_policy)
+    legacy = exit_policy == "legacy"
+    cash = entry_policy == "cash" and not legacy
     n = len(p.dates)
     rows = []
-    d = WARMUP
+    d = WARMUP + int(phase)
     while d + h < n:
         s = sc.iloc[d]
         if members is not None:
             s = s.where(members.iloc[d])
         s = s.dropna()
         e, x = d + 1, d + h
-        o, c = p.O.iloc[e], p.C.iloc[x]
-        valid = s.index[(o[s.index] > 0) & (c[s.index] > 0)]
-        s = s[valid]
+        o = p.O.iloc[e].reindex(s.index)
+        if legacy:
+            c = p.C.iloc[x]
+            s = s[s.index[(o > 0) & (c[s.index] > 0)]]
+        elif not cash:
+            s = s[s.index[o > 0]]
         if len(s) >= TOP:
+            filled = o[s.index] > 0
+            if legacy:
+                cx, miss = c[s.index], pd.Series(False, index=s.index)
+            else:
+                cx, miss = exit_prices(p, e, x, s.index[filled], exit_policy)
+                cx, miss = cx.reindex(s.index), miss.reindex(s.index, fill_value=False)
+            pool = ((cx * (1 - COST)) / (o[s.index] * (1 + COST)) - 1).where(filled, 0.0)
             pick = s.sort_values(ascending=False, kind="stable").index[:TOP]
-            rets = (c[pick] * (1 - COST)) / (o[pick] * (1 + COST)) - 1
-            pool = (c[s.index] * (1 - COST)) / (o[s.index] * (1 + COST)) - 1
+            rets = pool[pick]
             rand = np.array([pool.values[rng.choice(len(pool), TOP, replace=False)].mean() for _ in range(RANDOM_DRAWS)])
             spy = p.spy_c.iloc[x] / p.spy_o.iloc[e] - 1
             rows.append({"decision": p.dates[d], "exit": p.dates[x], "ret": float(rets.mean()), "spy": float(spy),
                          "pool_n": int(len(s)), "rand_med": float(np.median(rand)),
                          "rand_pct": float((rand < rets.mean()).mean() * 100),
-                         "hit_stock": float((rets > spy).mean()), "picks": ",".join(pick)})
+                         "hit_stock": float((rets > spy).mean()), "picks": ",".join(pick),
+                         "n_missing_exit": int(miss[pick].sum()),
+                         "n_unfilled": int((~filled[pick]).sum())})
         d += h
     return pd.DataFrame(rows)
 
@@ -170,10 +227,16 @@ def verdict(s: Dict) -> str:
     return "✅ mezon bajarildi (faqat prospektiv kuzatuvga)" if ok else "❌ mezon bajarilmadi"
 
 
-def load_membership(path: str, dates: pd.DatetimeIndex, tickers: List[str]) -> Tuple[pd.DataFrame, str]:
+def load_membership(path: str, dates: pd.DatetimeIndex, tickers: List[str],
+                    renames: Optional[pd.DataFrame] = None) -> Tuple[pd.DataFrame, str]:
+    """renames — ticker_map.load_renames() natijasi: o'zgarish sanasidan oldingi eski tiker yangisi bilan
+    almashtiriladi (nomi o'zgargan kompaniya PIT'dan noto'g'ri chiqib ketmasligi uchun)."""
     raw = open(path, "rb").read()
     m = pd.read_csv(io.BytesIO(raw), parse_dates=["date"]).sort_values("date")
     sets = [frozenset(x.replace(".", "-") for x in str(s).split(",")) for s in m["tickers"]]
+    if renames is not None:
+        import ticker_map
+        sets = ticker_map.apply_renames(m["date"].reset_index(drop=True), sets, renames)
     k = m["date"].searchsorted(dates, side="right") - 1
     mat = np.zeros((len(dates), len(tickers)), dtype=bool)
     col = {t: j for j, t in enumerate(tickers)}

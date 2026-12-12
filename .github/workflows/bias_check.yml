@@ -1,0 +1,45 @@
+name: Metodologik tekshiruv - chiqish look-ahead va boshlang'ich kun (Telegram'siz)
+
+# Telegram/STATE/Gemini secret'lari BERILMAYDI. Faqat tadqiqot, savdo tavsiyasi emas.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/research-first-iteration-sq7z8a, feat/forecast-journal]
+    paths: ['research/BIAS_RUN']
+
+permissions:
+  contents: read
+  actions: read  # 2B muzlatilgan ma'lumot artifact'ini olish uchun
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - name: Muzlatilgan narxlar (2B run 48797457096, sha256 cf4f2387…)
+        uses: actions/download-artifact@v5
+        with:
+          name: stage2b-study
+          run-id: 48797457096
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: frozen/
+      - name: S&P 500 tarixiy a'zolik fayli (sha256 tekshiriladi)
+        run: |
+          curl -sfL -o sp500_hist.csv "https://raw.githubusercontent.com/fja05680/sp500/master/S%26P%20500%20Historical%20Components%20%26%20Changes%20(Updated).csv"
+          echo "36326709d46d6cd25834de5df457b16f5f96fad3a06b9beac28f7b88aa0b0d54  sp500_hist.csv" | sha256sum -c -
+      - name: Sinov
+        run: |
+          if [ -f research/ticker_renames.csv ]; then R="--renames research/ticker_renames.csv"; fi
+          python -u bias_check.py --data frozen/prices.csv.gz --membership sp500_hist.csv --out bias_out $R
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bias-check
+          path: bias_out/
+          retention-days: 90

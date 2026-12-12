@@ -1,0 +1,31 @@
+# Ko'rib chiqilgan tiker nomi o'zgarishlari (ticker_map.py nomzodlari, run 48890037498 va zanjir uchun 48890766358). Faqat shu ro'yxat ishlatiladi.
+# source: rule = bittaga-bitta + Wikipedia "Date added" qoidasi va qo'lda tasdiq; review = ambiguous nomzoddan qo'lda tanlangan;
+# manual = qoida topa olmagan (belgi qayta ishlatilgan), qo'lda qo'shilgan.
+# Rad etilgan nomzodlar: CA->LIN (CA sotib olingan, LIN = Praxair+Linde, 2018-10 dan oldin narx yo'q), XEC->TT (haqiqiy juft IR->TT),
+# STI->TFC, M/RTN->HWM (sotib olingan yoki almashtirilgan), AVB/EQR->VMRK (2026-08 qo'shilish, tasdiqlab bo'lmadi).
+old,new,date,source
+HRS,LHX,2019-06-01,rule
+TMK,GL,2019-08-08,rule
+BHGE,BKR,2019-10-18,rule
+HCP,PEAK,2019-11-05,review
+SYMC,NLOK,2019-11-05,review
+BBT,TFC,2019-12-09,review
+JEC,J,2019-12-10,rule
+IR,TT,2020-03-02,manual
+UTX,RTX,2020-04-03,rule
+ARNC,HWM,2020-04-06,review
+MYL,VTRS,2020-11-17,rule
+WLTW,WTW,2022-01-10,rule
+BLL,BALL,2022-05-10,rule
+FB,META,2022-06-09,rule
+ANTM,ELV,2022-06-28,rule
+NLOK,GEN,2022-11-08,rule
+PKI,RVTY,2023-05-16,rule
+RE,EG,2023-07-10,rule
+ABC,COR,2023-08-30,rule
+PEAK,DOC,2024-03-04,rule
+FLT,CPAY,2024-03-25,rule
+FI,FISV,2025-11-11,rule
+MMC,MRSH,2026-01-14,rule
+BK,BNY,2026-05-21,rule
+SATS,ECHO,2026-06-24,rule

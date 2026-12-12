@@ -92,16 +92,85 @@ def data_fresh(date):
     age=(datetime.now(ZoneInfo("America/New_York")).date()-pd.Timestamp(date).date()).days
     return 0<=age<=4
 
-def halal_status(ticker):
-    """Dated external screening; no automatic religious certification."""
+HALAL_MAX_AGE_DAYS = 90
+
+
+def halal_key(ticker):
+    """Tiker kaliti: katta harf, bo'shliqsiz, sinf belgisi '-' (BRK.B == BRK-B == brk-b)."""
+    return str(ticker).strip().upper().replace(".", "-")
+
+
+def _halal_table():
+    """HALAL_VERIFIED_JSON -> (jadval | None, holat). Buzilgan JSON jim 'hammasi noma'lum' bo'lib qolmasligi uchun holat qaytariladi."""
+    raw = os.getenv("HALAL_VERIFIED_JSON", "")
+    if not raw.strip():
+        return {}, "yo'q"
     try:
-        row=json.loads(os.getenv("HALAL_VERIFIED_JSON","{}")).get(ticker.upper(),{})
-        age=(datetime.now(timezone.utc).date()-datetime.fromisoformat(row["date"]).date()).days
-        if 0<=age<=90 and str(row.get("standard","")).strip() and str(row.get("source","")).strip():
-            if row.get("status")=="pass": return "Tasdiqlangan"
-            if row.get("status")=="fail": return "Mos emas"
-    except (ValueError,TypeError,KeyError,AttributeError): pass
-    return "Noma’lum"
+        data = json.loads(raw)
+    except ValueError:
+        return None, "JSON buzilgan"
+    if not isinstance(data, dict):
+        return None, "JSON lug'at emas"
+    return {halal_key(k): v for k, v in data.items()}, "ok"
+
+
+def _halal_row_status(row, today):
+    if not isinstance(row, dict):
+        return "Noma’lum", "yozuv formati noto'g'ri"
+    try:
+        age = (today - datetime.fromisoformat(str(row["date"])).date()).days
+    except (ValueError, TypeError, KeyError):
+        return "Noma’lum", "sana yo'q yoki noto'g'ri"
+    if age < 0:
+        return "Noma’lum", "sana kelajakda"
+    if age > HALAL_MAX_AGE_DAYS:
+        return "Noma’lum", f"eskirgan ({age} kun)"
+    if not str(row.get("standard", "")).strip() or not str(row.get("source", "")).strip():
+        return "Noma’lum", "standart yoki manba ko'rsatilmagan"
+    status = str(row.get("status", "")).strip().lower()
+    if status == "pass":
+        return "Tasdiqlangan", "ok"
+    if status == "fail":
+        return "Mos emas", "ok"
+    return "Noma’lum", "status pass/fail emas"
+
+
+def halal_status(ticker):
+    """Dated external screening; no automatic religious certification.
+
+    Fail-closed: har qanday nuqson -> "Noma’lum" (filtr yoqilganda bloklanadi). "fail" faqat sanasi,
+    standarti va manbasi to'g'ri bo'lsa "Mos emas" deb ko'rsatiladi; aks holda ham baribir bloklanadi.
+    """
+    table, _ = _halal_table()
+    if not table:
+        return "Noma’lum"
+    return _halal_row_status(table.get(halal_key(ticker)), datetime.now(timezone.utc).date())[0]
+
+
+def halal_config_status(today=None):
+    """Diagnostika (tiker nomlarisiz): sozlama holati va yaroqli/eskirgan/noto'g'ri yozuvlar soni."""
+    table, state = _halal_table()
+    if table is None:
+        return {"state": state, "valid": 0, "pass": 0, "fail": 0, "invalid": 0}
+    today = today or datetime.now(timezone.utc).date()
+    out = {"state": state, "valid": 0, "pass": 0, "fail": 0, "invalid": 0}
+    for row in table.values():
+        st, why = _halal_row_status(row, today)
+        if why == "ok":
+            out["valid"] += 1
+            out["pass" if st == "Tasdiqlangan" else "fail"] += 1
+        else:
+            out["invalid"] += 1
+    return out
+
+def halal_config_line(today=None):
+    """Telegram uchun qisqa holat (tiker nomlarisiz). Masalan: 'faol; ro'yxat ok: 12 yaroqli (10 pass, 2 fail), 3 yaroqsiz'."""
+    st = halal_config_status(today)
+    if st["state"] != "ok":
+        return f"faol; ⚠️ ro'yxat {st['state']} — hech bir aksiya tasdiqlanmaydi"
+    return (f"faol; ro'yxat: {st['valid']} yaroqli ({st['pass']} pass, {st['fail']} fail), "
+            f"{st['invalid']} yaroqsiz/eskirgan")
+
 
 NEWS_CACHE = {}  # ticker -> 7 kunlik sarlavhalar (Gemini qayta so'ramasligi uchun)
 NEWS_BAD = r"\b(fraud|bankruptcy|investigation|recall|downgrade|cuts guidance|profit warning|offering)\b"

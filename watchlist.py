@@ -5,6 +5,8 @@ a validated investing edge. This module cannot place orders or alter PAPER.
 """
 from __future__ import annotations
 
+import os
+
 import html
 import math
 import re
@@ -55,6 +57,10 @@ def verified_source_coverage(status: dict, expected: int, scanned: int) -> bool:
     return scanned / expected >= 0.90
 
 
+def _halal_required() -> bool:
+    return os.getenv("HALAL_REQUIRED", "false").strip().lower() == "true"
+
+
 def rank_watchlist(candidates: list, top_n: int = 10, *,
                    asof: Optional[date] = None, market_data_ok: bool = False,
                    universe_complete: bool = False, scoring_mode: str = "v5") -> list:
@@ -69,6 +75,8 @@ def rank_watchlist(candidates: list, top_n: int = 10, *,
             continue
         if _score(c) < 0:
             continue
+        if _halal_required() and str(getattr(c, "halal", "")) == "Mos emas":
+            continue  # shariat filtri yoqilganda: mos emasligi tasdiqlangan aksiya kuzatuvga ham chiqmaydi
         quality = assess_evidence(
             c, asof=asof, scoring_mode=scoring_mode,
             market_data_ok=market_data_ok, universe_complete=universe_complete
@@ -124,6 +132,10 @@ def _candidate_block(c: Any, idx: int, asof: date) -> str:
         f"daromad oʻsishi {_fmt(getattr(c, 'rev_growth_pct', None), 1, '%')}\n"
         f"Yangiliklar: {news}\n"
         f"Tarix: {history}\n"
+        + (f"Shariat: {_escape_short(getattr(c, 'halal', 'Noma’lum'), 20)}"
+           + (" (tasdiqlanmagan — shariat filtri talabiga javob bermaydi)"
+              if str(getattr(c, 'halal', '')) != "Tasdiqlangan" else "") + "\n"
+           if _halal_required() else "") +
         f"Cheklov: {note}\n"
         f"<i>Faqat tadqiqot kuzatuvi. Xarid signali yoki PAPER order emas.</i>\n"
         f'<a href="https://finance.yahoo.com/quote/{yf}">Yahoo</a> · '
