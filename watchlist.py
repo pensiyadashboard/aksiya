@@ -131,6 +131,98 @@ def _candidate_block(c: Any, idx: int, asof: date) -> str:
     )
 
 
+
+def historical_ranges(frame, price_date):
+    """Completed, non-overlapping historical returns; NOT forecasts or probabilities."""
+    result = {}
+    try:
+        close = frame.loc[:str(price_date), "Close"]
+        if (close.empty or not close.index.is_monotonic_increasing
+                or not close.index.is_unique or str(close.index[-1].date()) != str(price_date)):
+            return result
+        prices = [_finite(x) for x in close]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return result
+    if any(x is None or x <= 0 for x in prices):
+        return result
+    for horizon in (5, 15, 60):
+        values = sorted(100 * (prices[end] / prices[end-horizon] - 1)
+                        for end in range(len(prices)-1, horizon-1, -horizon))
+        if len(values) < 12:
+            continue
+        def percentile(q):
+            pos = (len(values)-1)*q
+            lo = int(pos)
+            hi = min(lo+1, len(values)-1)
+            return values[lo]+(pos-lo)*(values[hi]-values[lo])
+        result[horizon] = (len(values), percentile(.1), percentile(.5), percentile(.9))
+    return result
+
+
+def research_detail(c, frame=None, headlines=(), halal=None, spy=None):
+    """Read-only facts and descriptive historical ranges, independent of order eligibility."""
+    lines = [
+        f"RSI14: {_fmt(getattr(c, 'rsi14', None))}; EMA20: {_fmt(getattr(c, 'ema20_support', None), 2)} USD",
+        f"52 hafta choʻqqisidan: {_fmt(getattr(c, 'dist_52w_high_pct', None), 1, '%')}; nisbiy hajm: {_fmt(getattr(c, 'rel_volume', None), 2)}x",
+        f"ROE: {_fmt(getattr(c, 'roe_pct', None), 1, '%')}; D/E: {_fmt(getattr(c, 'debt_to_equity', None), 2)}; hisobot: {_escape_short(getattr(c, 'earnings_15d', None) or 'nomaʼlum', 80)}",
+        f"Shariat (tashqi tekshiruv): {_escape_short(halal if halal in ('Tasdiqlangan', 'Mos emas') else 'Nomaʼlum', 30)}",
+    ]
+    if getattr(c, "news_status", "") == "ok":
+        seen = set()
+        for title in headlines or ():
+            raw = str(title).strip()
+            if not raw or raw.casefold() in seen:
+                continue
+            seen.add(raw.casefold())
+            lines.append("• Sarlavha (tasdiqlanmagan): " + _escape_short(raw, 105))
+            if len(seen) == 2:
+                break
+    ranges = historical_ranges(frame, getattr(c, "price_date", "")) if frame is not None else {}
+    lines.append("<b>Tarixiy diapazon (10/50/90-percentil; prognoz emas)</b>")
+    for h, label in ((5, "3–5 kun (5)"), (15, "10–15 kun (15)"), (60, "60 kun")):
+        if h in ranges:
+            n, low, mid, high = ranges[h]
+            lines.append(f"{label}: {low:+.1f}% / {mid:+.1f}% / {high:+.1f}% (n={n})")
+        else:
+            lines.append(f"{label}: yetarli tarixiy namuna yoʻq")
+    lines.append("Kelajak prognozi: mustaqil validatsiya yoʻq; tarixiy diapazon kelajak ehtimoli emas.")
+    if frame is not None and spy is not None:
+        from conditional_forecast import forecasts
+        model = forecasts(frame, spy, str(getattr(c, "price_date", "")))
+        lines.append("<b>Tajriba modeli: oʻxshash tarixiy holatlar</b>")
+        for h in (5, 15, 60):
+            p = model.get(h)
+            if not p:
+                lines.append(f"{h} sessiya: model uchun maʼlumot yetarli emas")
+                continue
+            quality = ("bazadan xatosi kichik (ichki sinov)" if p["better_baseline"]
+                       else "ustunligi tasdiqlanmagan")
+            # Weak estimates are still shown for research, explicitly not targets.
+            lines.append(f"{h} sessiya: {p['estimate']:+.1f}% tajriba bahosi; "
+                         f"analoglar {p['low']:+.1f}..{p['high']:+.1f}%; "
+                         f"OOS n={p['eval_n']}, MAE {_fmt(p['mae'],1,'%')} "
+                         f"(baza {_fmt(p['baseline_mae'],1,'%')}); {quality}")
+        lines.append("Model faqat narx tarixiga asoslangan; analog diapazon kafolatli interval emas. Savdo uchun tasdiqlanmagan.")
+    return "\n".join(lines)
+
+
+def build_research_messages(ranked, histories, headlines, halal_checks):
+    """Separate bounded detail messages; no mutation, orders or network calls."""
+    title = "<b>📊 Kengaytirilgan tahlil — xarid signali emas</b>"
+    messages, current = [], title
+    for c in ranked:
+        ticker = str(c.ticker)
+        block = f"<b>{_escape_short(ticker, 10)}</b>\n" + research_detail(
+            c, histories.get(ticker), headlines.get(ticker, ()), halal_checks.get(ticker), histories.get('SPY'))
+        if len(current)+len(block)+2 > _MAX_MESSAGE:
+            messages.append(current)
+            current = title + "\n\n" + block
+        else:
+            current += "\n\n" + block
+    if current != title:
+        messages.append(current)
+    return messages
+
 def build_watchlist_messages(
     candidates: list, *, top_n: int = 10, scoring_mode: str = "v5",
     scanned: int = 0, shortlisted: int = 0, expected: int = 0,

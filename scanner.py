@@ -1973,11 +1973,20 @@ def run_pipeline(
             evaluated, top_n=top_n, market_data_ok=ranked_market_ok,
             universe_complete=ranked_universe_ok, scoring_mode=SCORING_MODE,
         ) if not rejected_scan else []
-        keyboard = build_inline_keyboard(ranked_items) if ranked_items else None
+        # Research is independent of trade selection; reuse cached data without orders.
+        import analysis_v5
+        if ranked_items:
+            watch_msgs.extend(watchlist.build_research_messages(
+                ranked_items, price_map, analysis_v5.NEWS_CACHE,
+                {c.ticker: halal_status(c.ticker) for c in ranked_items},
+            ))
+        keyboard = build_inline_keyboard(ranked_items, allow_buy=False) if ranked_items else None
         watch_delivery = tg_send.broadcast(token, chat_ids, watch_msgs, keyboard, [])
         print(f"Maʼlumot sifati kuzatuvi: {len(ranked_items)} ta; {watch_delivery.summary()}")
         if LAST_DELIVERY is None:
             LAST_DELIVERY = watch_delivery
+        else:
+            LAST_DELIVERY.add(watch_delivery)
 
     if ctx.fatal and not demo:
         STATE_FAILURE = ctx.fatal
