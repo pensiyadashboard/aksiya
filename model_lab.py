@@ -65,6 +65,14 @@ def leaders(pred, ids):
     return ids[order]
 
 
+def selective(ids, predictions, trend, allowed):
+    if not allowed:
+        return ids[:0]
+    a,b=predictions[:2]
+    keep=(a>0)&(b>0)&(trend>0)
+    return leaders(np.minimum(a,b)[keep],ids[keep])
+
+
 def run(c,o,v,hi,lo,spy,spyopen):
     x,ok,risk=factors(c,v,hi,lo,spy)
     bars=np.stack([a.to_numpy() for a in (o,hi,lo,c)],axis=-1)
@@ -80,6 +88,8 @@ def run(c,o,v,hi,lo,spy,spyopen):
         i=c.columns.get_loc("SMJF")
         t=dates.get_loc("2026-08-26")
         print("SMJF audit",bars[t+1:t+4,i],risk[t,i],ok[t,i])
+    regime=((spy>spy.rolling(200).mean()) & (spy>spy.rolling(50).mean())).to_numpy()
+    lines.append("Tanlab • SPY 50 va 200 kunlik o‘rtachadan yuqori, 60 kunlik o‘sish va ikki model bahosi musbat. Bo‘sh ulushlar naqd, foizsiz. Bu qoida birinchi natijalar ko‘rilgach qo‘shildi.")
     ledger=[]
     if Path("previous.md").exists():
         prev=Path("previous.md").read_text()
@@ -88,8 +98,9 @@ def run(c,o,v,hi,lo,spy,spyopen):
     for h in H:
         start=end-(504//h)*h
         algos=None
-        names=["LightGBM","CatBoost","Trend","SPY"]
+        names=["LightGBM","CatBoost","Trend","Tanlab","SPY"]
         perf={name:[] for name in names}
+        active=0
         for t in range(start,end+1,h):
             if algos is None or t-refit>=126 or t==end:
                 refit=t
@@ -110,20 +121,23 @@ def run(c,o,v,hi,lo,spy,spyopen):
             if len(ids)<K:
                 raise ValueError("Insufficient liquid universe")
             preds=[m.predict(x[t,ids]) for m in algos]+[x[t,ids,5]]
-            for name,pred in zip(names,preds):
-                selected=leaders(pred,ids)
+            baskets=[leaders(pred,ids) for pred in preds]+[selective(ids,preds,x[t,ids,5],regime[t])]
+            for name,selected in zip(names,baskets):
+                if name=="Tanlab" and t<end and len(selected):
+                    active+=1
                 if t==end:
                     if not any(e[:3]==[str(dates[t].date()),h,name] for e in ledger):
                         ledger.append([str(dates[t].date()),h,name,
                             [[c.columns[i],round(float(risk[t,i]),6)] for i in selected]])
                     continue
                 results=[trade(bars[t+1:t+h+1,i],risk[t,i]) for i in selected]
-                perf[name].append(np.mean([r for r,_ in results]))
+                perf[name].append(sum(r for r,_ in results)/K)
                 for i,(r,reason) in zip(selected,results):
                     rows.append([dates[t],h,name,c.columns[i],r,reason])
             if t<end:
                 perf["SPY"].append(spy.iloc[t+h]/spyopen.iloc[t+1]-1-COST)
         lines.append(f"\n{h} kun • {len(perf['SPY'])} davr • {dates[start].date()} – {dates[end].date()}")
+        lines.append(f"Tanlab • {active} faol davr")
         for name,values in perf.items():
             net,dd,hit=summary(values)
             mid=len(values)//2
@@ -132,7 +146,7 @@ def run(c,o,v,hi,lo,spy,spyopen):
     lines.append("\nOldindan qayd etilgan virtual kuzatuv • yakunlangan guruhlar")
     today=str(dates[-1].date())
     for h in H:
-        for name in names[:3]:
+        for name in names[:4]:
             done=[]
             for day,hold,model,picks in ledger:
                 if hold!=h or model!=name or pd.Timestamp(day) not in dates:
@@ -140,9 +154,13 @@ def run(c,o,v,hi,lo,spy,spyopen):
                 j=dates.get_loc(day)
                 if j+h>end:
                     continue
-                done.append(np.mean([trade(bars[j+1:j+h+1,c.columns.get_loc(sym)],dist)[0]
-                                     if sym in c else -1. for sym,dist in picks]))
+                done.append(sum([trade(bars[j+1:j+h+1,c.columns.get_loc(sym)],dist)[0]
+                                     if sym in c else -1. for sym,dist in picks])/K)
             lines.append(f"{h} kun • {name} • {len(done)} guruh"+(f" • o‘rtacha {np.mean(done):+.2%}" if done else " • muddat kutilmoqda"))
+    lines.append("\nBugungi virtual ro‘yxat • avtomatik xarid yo‘q")
+    for day,hold,model,picks in ledger:
+        if day==today and model=="Tanlab":
+            lines.append(f"{hold} kun • "+(", ".join(s for s,_ in picks) or "Naqd"))
     pd.DataFrame(rows,columns=["date","days","model","ticker","net","exit"]).to_csv("lab.csv",index=False)
     print("\n".join(lines))
     ledger=[e for e in ledger if pd.Timestamp(e[0])>=dates[-253]]
