@@ -65,3 +65,23 @@ def test_telegram_button(tmp_path, monkeypatch):
     monkeypatch.setattr(radar.tg_send, "send_message", fake_send)
     radar.notify()
     assert sent[0].endswith("/radar-latest/RADAR.md")
+
+
+def test_screen_before_ranking():
+    p = np.arange(10.)/10
+    r = np.ones(10)
+    r[3] = -1
+    p[2] = np.nan
+    assert radar.select(np.arange(10) < 4, p, r) == [1, 0]
+
+
+def test_setup_signals_cannot_see_future():
+    c = pd.DataFrame({"A": np.arange(100.) + 20})
+    v = c*10000
+    spy = c.A.copy()
+    a = radar.setups(c, c, v, spy)
+    c.iloc[80:] *= 4
+    b = radar.setups(c, c, v, spy)
+    assert len(a) == 6
+    for name in a:
+        pd.testing.assert_frame_equal(a[name].iloc[:80], b[name].iloc[:80])
