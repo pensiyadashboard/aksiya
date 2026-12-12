@@ -5,7 +5,7 @@ on:
     - cron: '17 22 * * 1-5'
   push:
     branches: [main]
-    paths: [radar.py]
+    paths: [radar.py, .github/workflows/radar.yml]
 permissions:
   contents: read
 concurrency:
@@ -28,7 +28,9 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: radar
-          path: radar*.csv
+          path: |
+            radar*.csv
+            radar.txt
       - name: Telegram
         if: github.event_name != 'push' && github.ref == 'refs/heads/main'
         env:
@@ -36,3 +38,39 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           HALAL_VERIFIED_JSON: ${{ secrets.HALAL_VERIFIED_JSON }}
         run: python radar.py --notify
+  latest:
+    needs: rank
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: radar
+      - name: Update latest research summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          if ! gh api "repos/$REPO/git/ref/heads/radar-latest" >/dev/null 2>&1; then
+            gh api --method POST "repos/$REPO/git/refs" -f ref=refs/heads/radar-latest -f sha="$GITHUB_SHA"
+          fi
+          {
+            echo '# AQSh aksiyalari · Kuzatuv'
+            echo
+            echo 'Natijadan oldin savdo sanasini tekshiring. Bu avtomatik buyurtma emas.'
+            echo
+            echo '~~~'
+            cat radar.txt
+            echo
+            echo '~~~'
+            echo
+            echo "[Hisob-kitob va CSV](https://github.com/$REPO/actions/runs/$GITHUB_RUN_ID)"
+          } > RADAR.md
+          args=()
+          if sha=$(gh api "repos/$REPO/contents/RADAR.md?ref=radar-latest" --jq .sha 2>/dev/null); then
+            args=(-f "sha=$sha")
+          fi
+          gh api --method PUT "repos/$REPO/contents/RADAR.md" -f branch=radar-latest -f message="Refresh market research" -f content="$(base64 -w0 RADAR.md)" "${args[@]}" --silent
