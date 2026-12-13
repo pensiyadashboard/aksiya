@@ -146,7 +146,16 @@ def assess_entry(ticker, df, market, fund, h, day):
         return {"wait": "Ko‘rsatkichlar to‘liq emas"}
     row = scanner.build_candidate(ticker, df, round(float(tech.iloc[-1])), rs, dist, ind.iloc[-1],
                                   fund, 10000, .01, size, wr, pf, trades)
-    result = {"stats": f"{trades} tarixiy savdo, {wr:.0f}% foydali"}
+    result = {"stats": f"{trades} tarixiy savdo, {wr:.0f}% foydali",
+              "fund_coverage": float(row.coverage), "fund_score": float(row.fund_score),
+              "research_ready": bool(fund.data_ok and row.coverage >= 75
+                    and row.fund_score >= 50 and not scanner.fundamental_filter_v2(fund)
+                    and row.news_status == "ok" and row.news_score >= 40
+                    and fund.days_to_earnings is not None and not fund.earnings_risk_15d
+                    and not ((fund.extra or {}).get("peDerived")
+                             and not fund.extra.get("sharesChecked") and row.coverage - 10 < 75)),
+              "risk_note": f"20 kunlik EMA ${row.ema20_support:.2f}; RSI {row.rsi14:.1f}",
+              "news_note": str(row.catalyst_note or "")[:160]}
     if row.news_status == "ok" and row.news_score < 40:
         return dict(result, reject="Salbiy yangilik belgisi")
     if fund.earnings_risk_15d:
@@ -303,7 +312,9 @@ def run():
                 "Narx sakrashi": f"Savdo {o.iloc[-1,i]/c.iloc[-2,i]-1:.1%} yuqori narxda boshlandi va o‘sish davom etdi.",
             }[qualified[i][0]]
             brief[h].append(dict(symbol=symbol, name=companies.get(symbol, ""),
-                                 close=float(close), why=reason))
+                                 close=float(close), why=reason,
+                                 expected_net=float(r[i]),
+                                 setup_names=list(qualified[i])))
             if pos < 3:
                 summary.append(f"{c.columns[i]}  ${c.iloc[-1,i]:.2f}  "+", ".join(qualified[i]))
         win, avg, base = np.mean(past, axis=0)
@@ -382,6 +393,25 @@ def run():
             why = item.get("reject") or item.get("wait") or item.get("plan")
             state = "KIRMASLIK" if item.get("reject") else ("KUTISH" if item.get("wait") else "V5 sharti o‘tdi")
             checks_v5.append(f"{h} kun · {ticker} · {state} · {why} · {item.get('stats', '')}")
+    # 60-session model is separate research, never a V5 entry plan.
+    # A 21-day earnings check is not a 60-session risk clearance.
+    from conditional_forecast import forecasts
+    long_items = []
+    if "SPY" in market:
+        seen = set()
+        for items in brief.values():
+            for item in items:
+                ticker = item["symbol"]
+                if ticker in seen or not item.get("research_ready") or item.get("reject"):
+                    continue
+                seen.add(ticker)
+                estimate60 = forecasts(data[ticker], market["SPY"], str(dates[-1].date())).get(60)
+                if estimate60 and np.isfinite(estimate60["estimate"]):
+                    long_items.append({k: item[k] for k in ("symbol", "name", "close", "fund_coverage", "fund_score", "research_ready")}
+                                      | {"long_model": estimate60, "wait": "60 sessiya uchun alohida savdo tasdig‘i yo‘q"})
+    long_items.sort(key=lambda item: (item["long_model"]["better_baseline"], item["long_model"]["estimate"]), reverse=True)
+    brief[60] = long_items
+    checks_v5.append("60 sessiya: faqat moliyaviy tekshiruvdan o‘tgan qisqa/o‘rta muddatli nomzodlarda analog model; butun bozor bo‘yicha alohida reyting emas.")
     report += "\n" + "\n".join(comparison + checks_v5)
     full = "\n".join(["\nQAMROV • birinchi mos sabab", coverage,
                        "Nasdaq Trader • oddiy aksiyalar nomi bo‘yicha saralandi. OTC, ETF va imtiyozli aksiyalar kiritilmagan.",
@@ -402,34 +432,51 @@ def run():
 def digest(date, picks):
     from html import escape
     lines = [f"🇺🇸 <b>AQSh aksiyalari · {escape(date)}</b>",
-             "Virtual savdo · muddat va yopilish narxi"]
-    unknown = []
-    for h in HORIZONS:
+             "Virtual savdo va tadqiqot · savdo sessiyalari"]
+    for h in (*HORIZONS, 60):
         lines.append("")
-        items = picks.get(str(h), picks.get(h, []))
-        for item in sorted(items, key=lambda x: decision(x)[0] if isinstance(x, dict) else 1):
-            if isinstance(item, str):
-                item = {"symbol": item}
-            symbol = item["symbol"]
-            status = halal_status(symbol)
-            if status == "Mos emas":
-                continue
-            if status != "Tasdiqlangan" and symbol not in unknown:
-                unknown.append(symbol)
-            name = escape(item.get("name", ""))
-            price = f" · ${item['close']:.2f}" if "close" in item else ""
-            lines.append(f"<b>{h} kun · {escape(symbol)}{price}</b>")
+        raw_items = picks.get(str(h), picks.get(h, []))
+        items = [x for x in raw_items if isinstance(x, dict) and x.get("symbol")]
+        # At notify time the verified external halal data is available.
+        statuses = {x["symbol"]: halal_status(x["symbol"]) for x in items}
+        verified = [x for x in items if statuses[x["symbol"]] == "Tasdiqlangan"]
+        eligible = [x for x in verified if not x.get("reject") and
+                    (x.get("research_ready") or (h != 60 and decision(x)[0] == 0))]
+        entries = [x for x in eligible if h != 60 and decision(x)[0] == 0]
+        # Never fill a quota with an incomplete or unverified candidate.
+        # Preserve pre-existing model order within the passing tier.
+        chosen = (entries or eligible)
+        if not chosen:
+            incomplete = sum(not x.get("research_ready") for x in items)
+            unknown = sum(statuses[x["symbol"]] not in ("Tasdiqlangan", "Mos emas") for x in items)
+            lines.append(f"<b>{h} kun</b> · Mos nomzod yo‘q")
+            lines.append(f"Tekshirildi {len(items)} · moliyaviy/risk dalili yetarli emas {incomplete} · halolligi noma’lum {unknown}")
+            continue
+        item = chosen[0]
+        symbol = item["symbol"]
+        price = f" · ${item['close']:.2f}" if "close" in item else ""
+        lines.append(f"<b>{h} kun · {escape(symbol)}{price}</b>")
+        name = item.get("name", "")
+        if name:
+            lines.append(escape(name))
+        if h == 60:
+            model = item.get("long_model") or {}
+            if model:
+                lines.append(f"Tajriba bahosi {model['estimate']:+.1f}% · analoglar {model['low']:+.1f}%…{model['high']:+.1f}%")
+                lines.append(f"Sinov {model['eval_n']} davr · " + ("ichki xato bazadan kichik" if model["better_baseline"] else "ustunlik tasdiqlanmagan"))
+            lines.append("Faqat tadqiqot · 60 kunlik savdo rejasi tasdiqlanmagan")
+        else:
             _, label, cause = decision(item)
             lines.append(f"<b>{label}</b> · {escape(cause)}")
-            if name:
-                lines.append(name)
+            if "expected_net" in item and np.isfinite(item["expected_net"]):
+                lines.append(f"Model sof bahosi {item['expected_net']:+.2%} · tajribaviy, kafolat emas")
             if item.get("why"):
                 lines.append(escape(item["why"]))
-            break
-        else:
-            lines.append(f"<b>{h} kun</b> · Nomzod yo‘q")
-    if unknown:
-        lines.extend(["", "Halolligi tasdiqlanmagan: " + escape(", ".join(unknown)) + "."])
+            if item.get("risk_note"):
+                lines.append(escape(item["risk_note"]))
+        if "fund_coverage" in item:
+            lines.append(f"Fundamental {item['fund_score']:.0f}/100 · qamrov {item['fund_coverage']:.0f}%")
+        lines.append("Shariat: tashqi tekshiruv tasdiqlangan")
     return "\n".join(lines)
 
 

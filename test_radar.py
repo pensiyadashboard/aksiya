@@ -60,7 +60,7 @@ def test_telegram_button(tmp_path, monkeypatch):
     monkeypatch.setenv("TARGET_CHAT_ID", "123,123")
     sent = []
     def fake_send(token, chat, msg, reply_markup):
-        assert "ABC" in msg and "15 kun" in msg and "https://" not in msg
+        assert "Mos nomzod yo‘q" in msg and "60 kun" in msg and "https://" not in msg
         sent.append(reply_markup["inline_keyboard"][0][0]["url"])
         return radar.tg_send.Delivery(sent=1)
     monkeypatch.setattr(radar.tg_send, "send_message", fake_send)
@@ -123,10 +123,13 @@ def test_cutoffs_and_coverage(tmp_path, monkeypatch):
 
 def test_short_digest(monkeypatch):
     monkeypatch.setattr(radar, "halal_status", lambda s: {"BAD":"Mos emas", "OK":"Tasdiqlangan"}.get(s, "Noma’lum"))
-    msg = radar.digest("11.12.2026", {str(h): ["BAD","OK","CORT"] for h in radar.HORIZONS})
-    assert "BAD" not in msg and "OK" in msg
-    assert len(msg) < 400 and "CORT" not in msg
-    assert radar.digest("11.12.2026", {}).count("Nomzod yo‘q") == 4
+    msg = radar.digest("11.12.2026", {str(h): [
+        dict(symbol="BAD", research_ready=True),
+        dict(symbol="OK", research_ready=True, wait="tarixiy dalil zaif"),
+        dict(symbol="CORT", research_ready=True)] for h in radar.HORIZONS})
+    assert "BAD" not in msg and "OK" in msg and "CORT" not in msg
+    assert len(msg) < 1600
+    assert radar.digest("11.12.2026", {}).count("Mos nomzod yo‘q") == 5
 
 
 def test_quiet_paper_scan():
@@ -140,13 +143,14 @@ def test_quiet_paper_scan():
 
 
 def test_digest_real_cards(monkeypatch):
-    monkeypatch.setattr(radar, "halal_status", lambda s: "Noma’lum")
-    row = dict(symbol="XYZ", name="X & Y", close=21.3, why="5 kunda 3% o‘sdi.")
+    monkeypatch.setattr(radar, "halal_status", lambda s: "Tasdiqlangan")
+    row = dict(symbol="XYZ", name="X & Y", close=21.3, why="5 kunda 3% o‘sdi.",
+               research_ready=True, wait="tarixiy dalil zaif", expected_net=.025)
     msg = radar.digest("11.12.2026", {"3": [row], "15": [row]})
     assert "X &amp; Y" in msg and "$21.30" in msg and row["why"] in msg
-    assert msg.count("Halolligi tasdiqlanmagan: XYZ.") == 1
-    assert msg.count("Nomzod yo‘q") == 2
-    assert len(msg) < 900
+    assert "+2.50%" in msg
+    assert msg.count("Mos nomzod yo‘q") == 3
+    assert len(msg) < 1600
 
 
 def test_company_label():
@@ -165,7 +169,7 @@ def test_virtual_decision_priority(monkeypatch):
     assert "CCC" in msg and "KIRISH" in msg and "AAA" not in msg
     monkeypatch.setattr(radar,"halal_status",lambda s:"Noma’lum")
     assert "KIRISH" not in radar.digest("11.12.2026", {"3": items})
-    assert "KIRMASLIK" in radar.digest("11.12.2026", {"3": items[1:2]})
+    assert "BBB" not in radar.digest("11.12.2026", {"3": items[1:2]})
 
 
 def test_v5_missing_data_blocks_entry(monkeypatch):
@@ -178,3 +182,28 @@ def test_v5_missing_data_blocks_entry(monkeypatch):
     monkeypatch.setattr(s, "news_context", lambda t: (50., "", "error"))
     decision = radar.assess_entry("XYZ", frame, market, s.FundamentalMetrics(), 3, frame.index[-1])
     assert "wait" in decision and "plan" not in decision and "stats" in decision
+
+
+def test_digest_filters_incomplete_unknown_and_rejected_before_display(monkeypatch):
+    monkeypatch.setattr(radar, "halal_status", lambda s: "Noma’lum" if s == "UNK" else "Tasdiqlangan")
+    items = [
+        dict(symbol="PLAB", wait="P/E tasdiqlanmadi", research_ready=False),
+        dict(symbol="UNK", plan="virtual", research_ready=True),
+        dict(symbol="REJ", reject="xavf", research_ready=True),
+        dict(symbol="GOOD", wait="tarixiy dalil zaif", research_ready=True, expected_net=.012),
+    ]
+    msg = radar.digest("11.12.2026", {"3": items})
+    assert "GOOD" in msg and "+1.20%" in msg and "KUTISH" in msg
+    assert all(s not in msg for s in ("PLAB","UNK","REJ"))
+    msg = radar.digest("11.12.2026", {"3": items[:3]})
+    assert "Mos nomzod yo‘q" in msg
+    assert all(s not in msg for s in ("PLAB","UNK","REJ"))
+
+
+def test_long_horizon_never_entry(monkeypatch):
+    monkeypatch.setattr(radar, "halal_status", lambda s: "Tasdiqlangan")
+    item = dict(symbol="LONG", research_ready=True, plan="Kirish", long_model={
+        "estimate": 4., "low": -5., "high": 12., "eval_n": 6, "better_baseline": False})
+    msg = radar.digest("11.12.2026", {"60": [item]})
+    assert "60 kun · LONG" in msg and "+4.0%" in msg
+    assert "ustunlik tasdiqlanmagan" in msg and "KIRISH" not in msg
