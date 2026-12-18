@@ -180,10 +180,11 @@ def _paper_trade(atr, ema, bars, monkeypatch):
     _costs(monkeypatch)
     close_k = 100.0
     dist = (close_k - ema) / ema * 100
-    entry = close_k if dist <= 2.0 else min(close_k, max(ema * 1.015, close_k - 0.15 * atr))
+    # Skaner kabi: limit va darajalar sentgacha yaxlitlanadi.
+    entry = close_k if dist <= 2.0 else round(min(close_k, max(ema * 1.015, close_k - 0.15 * atr)), 2)
     e = {"signal_date": "2026-01-02", "ticker": "A", "status": "pending",
-         "order": pj.order_type(entry, close_k), "close": close_k, "entry": entry, "stop": entry - 1.5 * atr,
-         "breakeven": entry + 1.5 * atr, "target": entry + 3.0 * atr, "shares": 10,
+         "order": pj.order_type(entry, close_k), "close": close_k, "entry": entry, "stop": round(entry - 1.5 * atr, 2),
+         "breakeven": round(entry + 1.5 * atr, 2), "target": round(entry + 3.0 * atr, 2), "shares": 10,
          "reserved_cash": 1e7, "reserved_risk": 1e7}
     idx = pd.bdate_range("2026-01-05", periods=len(bars))
     df = pd.DataFrame(bars, columns=["Open", "High", "Low", "Close"], index=idx)

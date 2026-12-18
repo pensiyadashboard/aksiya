@@ -1,0 +1,80 @@
+name: 2B tadqiqot (haqiqiy ma'lumot, Telegram'siz)
+
+# Telegram secret'lari BERILMAYDI: hech qanday xabar yuborilmaydi, bot holati/jurnalga tegilmaydi.
+# Ishga tushirish: Actions → "2B tadqiqot" → Run workflow, yoki study/RUN faylini o'zgartirib push.
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: 'Necha yillik tarix'
+        required: false
+        default: '10'
+      data_run_id:
+        description: "Muzlatilgan ma'lumot: oldingi run ID (bo'sh = yangidan yuklash)"
+        required: false
+        default: ''
+  push:
+    branches: [fix/bosqich-2b]
+    paths: ['study/RUN']
+
+permissions:
+  contents: read
+  actions: read  # oldingi run artifact'idan muzlatilgan ma'lumotni olish uchun
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - name: Muzlatilgan ma'lumot manbasi
+        id: src
+        run: |
+          rid="${{ github.event.inputs.data_run_id }}"
+          if [ -z "$rid" ]; then rid=$(sed -n 's/^data_run_id=\([0-9]*\).*/\1/p' study/RUN | head -1); fi
+          echo "run_id=$rid" >> "$GITHUB_OUTPUT"
+          echo "data_run_id=${rid:-none}"
+      - name: Oldingi run'dan ma'lumot
+        if: steps.src.outputs.run_id != ''
+        uses: actions/download-artifact@v5
+        with:
+          name: stage2b-study
+          run-id: ${{ steps.src.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: frozen/
+      - name: Tadqiqot
+        env:
+          MIN_COMMISSION_USD: ${{ vars.MIN_COMMISSION_USD }}
+          COMMISSION_PCT: ${{ vars.COMMISSION_PCT }}
+          FRACTIONAL_SHARES: ${{ vars.FRACTIONAL_SHARES }}
+          MIN_DOLLAR_VOLUME: ${{ vars.MIN_DOLLAR_VOLUME }}
+          MAX_COST_RISK_PCT: ${{ vars.MAX_COST_RISK_PCT }}
+          SLIPPAGE_PCT: ${{ vars.SLIPPAGE_PCT }}
+        run: |
+          if [ -f frozen/prices.csv.gz ]; then
+            echo "Muzlatilgan ma'lumotdan (run ${{ steps.src.outputs.run_id }}):"
+            python -u study_2b.py --data frozen/prices.csv.gz --out study_out
+            python - <<'PY'
+          import json
+          a = json.load(open("frozen/manifest.json")); b = json.load(open("study_out/manifest.json"))
+          print("ma'lumot sha256 bir xil:", a["data_sha256"] == b["data_sha256"], a["data_sha256"][:16], b["data_sha256"][:16])
+          ra = json.load(open("frozen/results.json"))["runs"]; rb = json.load(open("study_out/results.json"))["runs"]
+          keys = ("cagr", "total", "pf_usd", "sharpe", "max_dd", "trades")
+          same = all(abs(ra[s][m][k] - rb[s][m][k]) < 1e-9 for s in rb for m in rb[s] for k in keys)
+          print("natijalar oldingi run bilan aynan bir xil:", same, "(kod o'zgargan bo'lsa farq kutiladi; qayta tiklash uchun bir xil commit kerak)")
+          PY
+          else
+            python -u study_2b.py --download --years "${{ github.event.inputs.years || '10' }}" --out study_out
+          fi
+      - name: Natijalar (artifact)
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: stage2b-study
+          path: study_out/
+          if-no-files-found: ignore

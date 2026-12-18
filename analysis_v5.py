@@ -66,7 +66,9 @@ def historical_v5(ind,scores,max_hold=15,fee=.001):
 
     Chiqish qoidalari engine.step_exit dan (backtest va paper jurnal bilan bitta). Signal balliga
     ta'sir qilmasligi uchun eski xatti-harakat saqlangan: kirish kunida maqsad ham tekshiriladi
-    (target_on_entry_day=True). Buni o'zgartirish 3-bosqich qarori (v5 history_score o'zgaradi).
+    (target_on_entry_day=True) va ochilishdagi maqsad gapi kun ichidagi stopdan keyin tekshiriladi
+    (gap_target_first=False). Bu LEGACY ko'rsatkich: backtest/paper bilan TO'LIQ teng emas.
+    Buni o'zgartirish 3-bosqich qarori (v5 history_score va signal o'zgaradi).
     """
     import engine
     out=[]; i=260
@@ -79,7 +81,8 @@ def historical_v5(ind,scores,max_hold=15,fee=.001):
         exit_p=entry
         for j in range(i+1,i+max_hold+1):
             bar=ind.iloc[j]; o,h,l,c=map(float,(bar.Open,bar.High,bar.Low,bar.Close))
-            ex=engine.step_exit(t,o,h,l,c,first_day=(j==i+1),max_hold=max_hold,target_on_entry_day=True)
+            ex=engine.step_exit(t,o,h,l,c,first_day=(j==i+1),max_hold=max_hold,target_on_entry_day=True,
+                               gap_target_first=False)
             if ex is not None:
                 exit_p=ex[0]; break
         out.append((exit_p-entry-fee*(exit_p+entry))/risk)
