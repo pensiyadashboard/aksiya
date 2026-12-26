@@ -3,7 +3,7 @@
 Natijadan oldin savdo sanasini tekshiring. Bu avtomatik buyurtma emas.
 
 ~~~
-AQSh • 2026-12-24 • 5348/5350 • SPY 20 kun +3.6%
+AQSh • 2026-12-24 • 5349/5350 • SPY 20 kun +3.6%
 STRATEGIYALAR • KUZATUV • xarid signali emas
 Kamida 20 faol davr, o‘rtacha sof natija musbat va tanlamadan yuqori. Har muddatda 3 tagacha nom.
 
@@ -29,7 +29,7 @@ Sinov: 2 yil, xarajat 0.20%, joriy listing tarkibi.
 MUDDAT SINOVI • avvalgi → yangi
 V5 dan oldingi birinchi nomzod. Ikkala usul uchun bir xil sanalar, keyingi ochilishdan muddat oxirigacha, xarajat 0.20%.
 Faqat o‘sha kuni mavjud narx va hajm. Joriy birja ro‘yxati ishlatilgan. Fundamental filtrlar va stoplar bu sinovga kirmaydi.
-3 kun • Hajm va 2 kunlik narx harakati • 103 davr • sof -0.34% → +0.68% • foydali 47.6% → 50.5% • eng yomon -90.71% → -18.54% • avvalgi tartib
+3 kun • Hajm va 2 kunlik narx harakati • 105 davr • sof -0.32% → +0.54% • foydali 49.5% → 50.5% • eng yomon -90.71% → -18.54% • avvalgi tartib
 5 kun • 5 kunlik o‘sish va hajm • 88 davr • sof -0.53% → -0.53% • foydali 45.5% → 44.3% • eng yomon -11.31% → -11.31% • avvalgi tartib
 10 kun • 10 va 60 kunlik trend, past tebranish • 49 davr • sof -0.64% → -1.16% • foydali 53.1% → 44.9% • eng yomon -27.76% → -27.76% • avvalgi tartib
 15 kun • 60 kunlik trend va past tebranish • 25 davr • sof +0.80% → +0.67% • foydali 64.0% → 64.0% • eng yomon -9.84% → -22.41% • avvalgi tartib
@@ -48,23 +48,23 @@ V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi
 60 sessiya: faqat moliyaviy tekshiruvdan o‘tgan qisqa/o‘rta muddatli nomzodlarda analog model; butun bozor bo‘yicha alohida reyting emas.
 
 QAMROV • birinchi mos sabab
-Yaroqli 2142 | Narx $5 dan past 1562 | Aylanma $10 mln dan past 1375 | Hajm yetarli emas 201 | 61 sessiya tarixi to‘liq emas 68 | Oxirgi narx yo‘q 2
+Yaroqli 2142 | Narx $5 dan past 1562 | Aylanma $10 mln dan past 1377 | Hajm yetarli emas 201 | 61 sessiya tarixi to‘liq emas 67 | Oxirgi narx yo‘q 1
 Nasdaq Trader • oddiy aksiyalar nomi bo‘yicha saralandi. OTC, ETF va imtiyozli aksiyalar kiritilmagan.
 
 V5 tekshiruvi • tushum turi va P/E hisoblash usuli ko‘rsatilgan
 Nasdaq • hisobot taqvimi tekshirilgan sessiyalar: 0
-CBLL • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 20/100 (qamrov 65%) • hisobotgacha (taxmin) 61 kun • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-FWRG • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 29/100 (qamrov 80%) • hisobotgacha (taxmin) 75 kun • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-GMRS • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 27/100 (qamrov 70%) • hisobotgacha (taxmin) 77 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-MLAB • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 43/100 (qamrov 80%) • hisobotgacha (taxmin) 41 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-PNRG • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E hisoblandi (aksiya soni tekshirildi) • 0% → fundamental 23/100 (qamrov 45%) • hisobotgacha (taxmin) 97 kun • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-SOLS • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 35/100 (qamrov 65%) • hisobotgacha (taxmin) 48 kun • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-VSTS • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 0/100 (qamrov 20%) • hisobotgacha (taxmin) 35 kun • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+CBLL • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 20/100 (qamrov 65%) • hisobotgacha (taxmin) 60 kun • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+FWRG • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 29/100 (qamrov 80%) • hisobotgacha (taxmin) 74 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+GMRS • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 27/100 (qamrov 70%) • hisobotgacha (taxmin) 76 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+MLAB • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 43/100 (qamrov 80%) • hisobotgacha (taxmin) 40 kun • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+PNRG • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · P/E hisoblandi (aksiya soni tekshirildi) • 0% → fundamental 23/100 (qamrov 45%) • hisobotgacha (taxmin) 96 kun • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+SOLS • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 35/100 (qamrov 65%) • hisobotgacha (taxmin) 47 kun • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+VSTS • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 0/100 (qamrov 20%) • hisobotgacha (taxmin) 34 kun • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
 
 3 kun • strategiyalar bo‘yicha tarixiy sinov
 Momentum • 145 davr • sof -0.08% • tanlama -0.03% • foydali 48% • eng yomon -17.79%
   PNRG • kutish
-Yorib chiqish • 80 davr • sof +0.22% • tanlama +0.00% • foydali 44% • eng yomon -10.46%
+Yorib chiqish • 80 davr • sof +0.26% • tanlama +0.00% • foydali 44% • eng yomon -10.46%
   Bugun mos kelmadi • kutish
 Chekinish • 130 davr • sof +0.49% • tanlama -0.06% • foydali 49% • eng yomon -13.40%
   Bugun mos kelmadi • kutish
@@ -120,12 +120,12 @@ Nisbiy kuch • 30 davr • sof -0.88% • tanlama +0.36% • foydali 48% • en
 Har strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.
 
 AVVALGI MODEL • alohida taqqoslash
-AQSh • 2026-12-24 • 5348/5350 • SPY 20 kun +3.6%
+AQSh • 2026-12-24 • 5349/5350 • SPY 20 kun +3.6%
 Kuzatuv • V5 savdo signali emas. Yangiliklar, hisobot sanasi va halollik tekshirilsin.
 Har qatorda yopilish narxi va modelning taxminiy sof natijasi.
 Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.
 
-3 kun • 168 davr • TOP 5 yutuq 50% • o‘rtacha -0.17% • bozor tanlamasi -0.02%
+3 kun • 168 davr • TOP 5 yutuq 49% • o‘rtacha -0.18% • bozor tanlamasi -0.02%
 Eng yomon TOP 5 davri -17.79%
 ⚠ Tarixiy ustunlik ko‘rinmadi
 CAR  $144.66  +0.19%  KUTISH
@@ -286,4 +286,4 @@ Modelga ijobiy ta’sir: 20 kunlik tebranish, trend va SPY
 5 kunlik minimum $363.90 ostida yopilsa, qayta baholash kerak.
 ~~~
 
-[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/51710797961)
+[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/51883511348)
