@@ -3,7 +3,7 @@
 Natijadan oldin savdo sanasini tekshiring. Bu avtomatik buyurtma emas.
 
 ~~~
-AQSh • 2026-12-31 • 5345/5350 • SPY 20 kun -1.8%
+AQSh • 2026-12-31 • 5347/5350 • SPY 20 kun -1.8%
 STRATEGIYALAR • KUZATUV • xarid signali emas
 Kamida 20 faol davr, o‘rtacha sof natija musbat va tanlamadan yuqori. Har muddatda 3 tagacha nom.
 
@@ -31,13 +31,13 @@ Sinov: 2 yil, xarajat 0.20%, joriy listing tarkibi.
 MUDDAT SINOVI • avvalgi → yangi
 V5 dan oldingi birinchi nomzod. Ikkala usul uchun bir xil sanalar, keyingi ochilishdan muddat oxirigacha, xarajat 0.20%.
 Faqat o‘sha kuni mavjud narx va hajm. Joriy birja ro‘yxati ishlatilgan. Fundamental filtrlar va stoplar bu sinovga kirmaydi.
-3 kun • Hajm va 2 kunlik narx harakati • 135 davr • sof -0.49% → +0.51% • foydali 49.6% → 54.8% • eng yomon -26.20% → -11.72% • avvalgi tartib
-5 kun • 5 kunlik o‘sish va hajm • 99 davr • sof -0.03% → -1.16% • foydali 49.5% → 41.4% • eng yomon -18.52% → -23.17% • avvalgi tartib
-10 kun • 10 va 60 kunlik trend, past tebranish • 50 davr • sof +0.66% → -0.49% • foydali 54.0% → 50.0% • eng yomon -22.65% → -18.79% • avvalgi tartib
-15 kun • 60 kunlik trend va past tebranish • 32 davr • sof -3.38% → -2.24% • foydali 34.4% → 43.8% • eng yomon -24.09% → -24.09% • avvalgi tartib
+3 kun • Hajm va 2 kunlik narx harakati • 137 davr • sof -0.51% → +0.46% • foydali 48.9% → 54.0% • eng yomon -26.20% → -11.72% • avvalgi tartib
+5 kun • 5 kunlik o‘sish va hajm • 99 davr • sof -0.14% → -1.16% • foydali 46.5% → 41.4% • eng yomon -18.52% → -23.17% • avvalgi tartib
+10 kun • 10 va 60 kunlik trend, past tebranish • 50 davr • sof +0.93% → -0.49% • foydali 56.0% → 50.0% • eng yomon -22.65% → -18.79% • avvalgi tartib
+15 kun • 60 kunlik trend va past tebranish • 32 davr • sof -2.57% → -1.42% • foydali 37.5% → 46.9% • eng yomon -10.97% → -13.14% • avvalgi tartib
 
 V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi
-5 kun · EPD · KUTISH · Moliyaviy ma’lumot 60% (kamida 75% kerak) · 114 tarixiy savdo, 44% foydali
+5 kun · EPD · KUTISH · Moliyaviy ma’lumot 60% (kamida 75% kerak) · 113 tarixiy savdo, 44% foydali
 5 kun · TRGP · KUTISH · qarz juda yuqori (D/E 5.2); ball yetarli emas · 121 tarixiy savdo, 50% foydali
 5 kun · CCC · KUTISH · Moliyaviy ma’lumot 55% (kamida 75% kerak) · 65 tarixiy savdo, 35% foydali
 5 kun · HCSG · KUTISH · fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 85 tarixiy savdo, 41% foydali
@@ -63,7 +63,7 @@ V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi
 15 kun · PEN · KUTISH · fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 46 tarixiy savdo, 37% foydali
 15 kun · SHC · KUTISH · qarz juda yuqori (D/E 3.1); tarixiy dalil zaif; ball yetarli emas · 43 tarixiy savdo, 40% foydali
 15 kun · SOLV · KUTISH · daromad tushmoqda (-7%); fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 26 tarixiy savdo, 19% foydali
-15 kun · EPD · KUTISH · Moliyaviy ma’lumot 60% (kamida 75% kerak) · 72 tarixiy savdo, 36% foydali
+15 kun · EPD · KUTISH · Moliyaviy ma’lumot 60% (kamida 75% kerak) · 71 tarixiy savdo, 37% foydali
 15 kun · CCC · KUTISH · Moliyaviy ma’lumot 55% (kamida 75% kerak) · 43 tarixiy savdo, 26% foydali
 15 kun · ZIM · KUTISH · tarixiy dalil zaif; ball yetarli emas · 75 tarixiy savdo, 25% foydali
 15 kun · HCSG · KUTISH · fundamental ball past; tarixiy dalil zaif; ball yetarli emas · 55 tarixiy savdo, 33% foydali
@@ -75,43 +75,43 @@ V5 • virtual savdo tekshiruvi, shariat holati Telegramda alohida tekshiriladi
 60 sessiya: faqat moliyaviy tekshiruvdan o‘tgan qisqa/o‘rta muddatli nomzodlarda analog model; butun bozor bo‘yicha alohida reyting emas.
 
 QAMROV • birinchi mos sabab
-Yaroqli 2126 | Narx $5 dan past 1579 | Aylanma $10 mln dan past 1437 | Hajm yetarli emas 140 | 61 sessiya tarixi to‘liq emas 63 | Oxirgi narx yo‘q 3 | Yuklanmadi 2
+Yaroqli 2126 | Narx $5 dan past 1583 | Aylanma $10 mln dan past 1439 | Hajm yetarli emas 140 | 61 sessiya tarixi to‘liq emas 59 | Yuklanmadi 2 | Oxirgi narx yo‘q 1
 Nasdaq Trader • oddiy aksiyalar nomi bo‘yicha saralandi. OTC, ETF va imtiyozli aksiyalar kiritilmagan.
 
 V5 tekshiruvi • tushum turi va P/E hisoblash usuli ko‘rsatilgan
 Nasdaq • hisobot taqvimi tekshirilgan sessiyalar: 0
-ADP • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 60/100 (qamrov 80%) • hisobotgacha (taxmin) 27 kun • 9 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-CCC • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 35/100 (qamrov 55%) • hisobotgacha (taxmin) 54 kun • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-CVX • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 68/100 (qamrov 80%) • hisobotgacha (taxmin) 29 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-EPD • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 43/100 (qamrov 60%) • hisobotgacha (taxmin) 33 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-FCX • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 60/100 (qamrov 80%) • hisobotgacha (taxmin) 21 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-FOX • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 70/100 (qamrov 80%) • hisobotgacha (taxmin) 35 kun • 4 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-GSAT • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 21/100 (qamrov 80%) • hisobotgacha (taxmin) 57 kun • 6 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-HBM • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 54/100 (qamrov 80%) • hisobotgacha (taxmin) 50 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-HCSG • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 37/100 (qamrov 80%) • hisobotgacha (taxmin) 41 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-IE • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 20/100 (qamrov 65%) • hisobotgacha (taxmin) 54 kun • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-INOD • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 73/100 (qamrov 80%) • hisobotgacha (taxmin) 56 kun • 4 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-MUX • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 22/100 (qamrov 65%) • hisobotgacha (taxmin) 70 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-PEN • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 36/100 (qamrov 80%) • hisobotgacha (taxmin) 55 kun • 3 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-PMT • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · operatsion tushum • 0% → fundamental 10/100 (qamrov 70%) • hisobotgacha (taxmin) 28 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-PUBM • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 31/100 (qamrov 65%) • hisobotgacha (taxmin) 56 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-RDN • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 60/100 (qamrov 70%) • hisobotgacha (taxmin) 48 kun • 4 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-SGRY • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 13/100 (qamrov 65%) • hisobotgacha (taxmin) 60 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-SHC • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 50/100 (qamrov 80%) • hisobotgacha (taxmin) 54 kun • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
-SOLV • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 8/100 (qamrov 80%) • hisobotgacha (taxmin) 56 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-TGB • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 53/100 (qamrov 65%) • hisobotgacha (taxmin) 48 kun • 3 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-TRGP • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 55/100 (qamrov 80%) • hisobotgacha (taxmin) 49 kun • 3 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-XOM • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 65/100 (qamrov 80%) • hisobotgacha (taxmin) 29 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
-ZIM • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 74/100 (qamrov 80%) • hisobotgacha (taxmin) 67 kun • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+ADP • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 60/100 (qamrov 80%) • hisobotgacha (taxmin) 26 kun • 9 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+CCC • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 35/100 (qamrov 55%) • hisobotgacha (taxmin) 53 kun • 7 kunda sanali sarlavha yo'q (neytral, xavfsizlik isboti emas)
+CVX • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 68/100 (qamrov 80%) • hisobotgacha (taxmin) 28 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+EPD • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 43/100 (qamrov 60%) • hisobotgacha (taxmin) 32 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+FCX • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 60/100 (qamrov 80%) • hisobotgacha (taxmin) 20 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+FOX • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 70/100 (qamrov 80%) • hisobotgacha (taxmin) 34 kun • 4 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+GSAT • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 21/100 (qamrov 80%) • hisobotgacha (taxmin) 56 kun • 7 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+HBM • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 54/100 (qamrov 80%) • hisobotgacha (taxmin) 49 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+HCSG • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 37/100 (qamrov 80%) • hisobotgacha (taxmin) 40 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+IE • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 20/100 (qamrov 65%) • hisobotgacha (taxmin) 53 kun • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+INOD • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 73/100 (qamrov 80%) • hisobotgacha (taxmin) 55 kun • 4 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+MUX • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 22/100 (qamrov 65%) • hisobotgacha (taxmin) 69 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+PEN • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 36/100 (qamrov 80%) • hisobotgacha (taxmin) 54 kun • 3 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+PMT • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 · operatsion tushum • 0% → fundamental 10/100 (qamrov 70%) • hisobotgacha (taxmin) 27 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+PUBM • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 31/100 (qamrov 65%) • hisobotgacha (taxmin) 55 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+RDN • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 60/100 (qamrov 70%) • hisobotgacha (taxmin) 47 kun • 4 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+SGRY • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 13/100 (qamrov 65%) • hisobotgacha (taxmin) 59 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+SHC • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 50/100 (qamrov 80%) • hisobotgacha (taxmin) 53 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+SOLV • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 8/100 (qamrov 80%) • hisobotgacha (taxmin) 55 kun • 1 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+TGB • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 53/100 (qamrov 65%) • hisobotgacha (taxmin) 47 kun • 3 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+TRGP • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 55/100 (qamrov 80%) • hisobotgacha (taxmin) 48 kun • 3 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+XOM • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 65/100 (qamrov 80%) • hisobotgacha (taxmin) 28 kun • 10 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
+ZIM • SEC olinmadi (LookupError) · Yahoo choraklik 2026-09-30 • 0% → fundamental 74/100 (qamrov 80%) • hisobotgacha (taxmin) 66 kun • 2 sanali sarlavha; kalit-so'z filtri, mustaqil tasdiq emas
 
 3 kun • strategiyalar bo‘yicha tarixiy sinov
 Momentum • 141 davr • sof -0.12% • tanlama -0.11% • foydali 50% • eng yomon -11.33%
   Bugun mos kelmadi • kutish
-Yorib chiqish • 94 davr • sof -0.02% • tanlama -0.05% • foydali 48% • eng yomon -7.69%
+Yorib chiqish • 95 davr • sof +0.00% • tanlama -0.05% • foydali 48% • eng yomon -7.69%
   Bugun mos kelmadi • kutish
 Chekinish • 125 davr • sof -0.36% • tanlama -0.28% • foydali 47% • eng yomon -9.32%
   SHC • kutish
-Burilish • 127 davr • sof -0.47% • tanlama -0.27% • foydali 42% • eng yomon -16.19%
+Burilish • 127 davr • sof -0.54% • tanlama -0.27% • foydali 42% • eng yomon -16.19%
   Bugun mos kelmadi • kutish
 Narx sakrashi • 60 davr • sof +0.21% • tanlama -0.29% • foydali 46% • eng yomon -24.13%
   Bugun mos kelmadi • kutish
@@ -127,7 +127,7 @@ Chekinish • 89 davr • sof -0.07% • tanlama -0.14% • foydali 48% • eng 
   PEN, SHC, PMT, SOLV, GSAT • kutish
 Burilish • 86 davr • sof -0.13% • tanlama -0.07% • foydali 51% • eng yomon -10.48%
   INOD, SLS • kutish
-Narx sakrashi • 73 davr • sof -0.22% • tanlama +0.01% • foydali 45% • eng yomon -20.79%
+Narx sakrashi • 73 davr • sof +0.04% • tanlama +0.01% • foydali 45% • eng yomon -20.79%
   Bugun mos kelmadi • kutish
 Nisbiy kuch • 98 davr • sof +0.03% • tanlama -0.09% • foydali 52% • eng yomon -8.92%
   PMT, SGRY, MUX, ZIM, PUBM • kuzatuv mezonidan o‘tdi
@@ -143,11 +143,11 @@ Burilish • 50 davr • sof +1.23% • tanlama +0.11% • foydali 57% • eng y
   INOD • kuzatuv mezonidan o‘tdi
 Narx sakrashi • 44 davr • sof +0.75% • tanlama +0.02% • foydali 56% • eng yomon -13.43%
   FCX, HBM, IE • kuzatuv mezonidan o‘tdi
-Nisbiy kuch • 50 davr • sof -0.09% • tanlama +0.11% • foydali 55% • eng yomon -10.56%
+Nisbiy kuch • 50 davr • sof -0.07% • tanlama +0.11% • foydali 55% • eng yomon -10.56%
   SGRY, NTNX, ZIM, PMT, MUX • kutish
 
 15 kun • strategiyalar bo‘yicha tarixiy sinov
-Momentum • 32 davr • sof +0.16% • tanlama +0.09% • foydali 53% • eng yomon -5.27%
+Momentum • 32 davr • sof +0.27% • tanlama +0.09% • foydali 53% • eng yomon -5.27%
   EPD, CCC, ZIM, HCSG, ADP • kuzatuv mezonidan o‘tdi
 Yorib chiqish • 32 davr • sof -0.56% • tanlama +0.09% • foydali 48% • eng yomon -15.97%
   CCC, XOM, CVX, GCO, FCX • kutish
@@ -163,7 +163,7 @@ Nisbiy kuch • 32 davr • sof -0.21% • tanlama +0.09% • foydali 46% • en
 Har strategiya bo‘yicha 5 tagacha nom. Faqat faol davrlar. Strategiyalar natijasi yakuniy uchlikka tegishli emas.
 
 AVVALGI MODEL • alohida taqqoslash
-AQSh • 2026-12-31 • 5345/5350 • SPY 20 kun -1.8%
+AQSh • 2026-12-31 • 5347/5350 • SPY 20 kun -1.8%
 Kuzatuv • V5 savdo signali emas. Yangiliklar, hisobot sanasi va halollik tekshirilsin.
 Har qatorda yopilish narxi va modelning taxminiy sof natijasi.
 Sinov TOP 5 uchun. KUTISH/KUZATISH qo‘shimcha filtr, alohida sinalmagan.
@@ -186,18 +186,18 @@ CNS  $61.76  +0.51%  KUTISH
 MYI  $9.25  +0.44%  KUTISH
 SYBT  $64.30  +0.50%  KUTISH
 
-10 kun • 50 davr • TOP 5 yutuq 48% • o‘rtacha +0.42% • bozor tanlamasi +0.11%
+10 kun • 50 davr • TOP 5 yutuq 49% • o‘rtacha +0.43% • bozor tanlamasi +0.11%
 Eng yomon TOP 5 davri -5.28%
 SLF  $68.12  +0.71%  KUTISH
-UTG  $32.72  +0.61%  KUZATISH
+UTG  $32.72  +0.60%  KUZATISH
 NWSA  $26.12  +0.69%  KUTISH
 BOKF  $111.63  +0.65%  KUTISH
 MLI  $51.06  +0.76%  KUTISH
 
-15 kun • 33 davr • TOP 5 yutuq 49% • o‘rtacha +0.35% • bozor tanlamasi +0.50%
+15 kun • 33 davr • TOP 5 yutuq 49% • o‘rtacha +0.31% • bozor tanlamasi +0.50%
 Eng yomon TOP 5 davri -6.57%
 ⚠ Tarixiy ustunlik ko‘rinmadi
-ESS  $271.70  +1.11%  KUTISH
+ESS  $271.70  +1.12%  KUTISH
 CPT  $97.83  +1.09%  KUTISH
 MAA  $118.41  +1.04%  KUTISH
 NNN  $40.26  +1.04%  KUTISH
@@ -328,4 +328,4 @@ Modelga ijobiy ta’sir: 20 kunlik tebranish, muddatdagi narx harakati
 5 kunlik minimum $116.42 ostida yopilsa, qayta baholash kerak.
 ~~~
 
-[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/53078130246)
+[Hisob-kitob va CSV](https://github.com/pensiyadashboard/aksiya/actions/runs/53237507632)
